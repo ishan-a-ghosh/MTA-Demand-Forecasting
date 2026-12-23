@@ -45,10 +45,36 @@ def artifacts():
 def weather(lat,lon,today):
     return fetch(lat,lon)
 
+import time
+
+@st.fragment(run_every="60s")
+def auto_refresh():
+    now = datetime.now(NY)
+
+    if "last_refresh" not in st.session_state:
+        st.session_state.last_refresh = time.time()
+
+    if "last_day" not in st.session_state:
+        st.session_state.last_day = now.date()
+
+    # Automatically roll over at midnight in New York
+    if now.date() != st.session_state.last_day:
+        st.session_state.last_day = now.date()
+        st.session_state.last_refresh = time.time()
+        st.session_state.future = now.date() + timedelta(days=1)
+        st.rerun()
+
+    # Refresh weather and predictions every 30 minutes
+    if time.time() - st.session_state.last_refresh >= 1800:
+        st.session_state.last_refresh = time.time()
+        st.rerun()
+
 head,dates=st.columns([2.6,1])
 with head:
     st.markdown('<h1><span class="route">S</span>Subway Pulse</h1>',unsafe_allow_html=True)
     live=st.radio('View',['Live forecast','Historical performance'],horizontal=True,label_visibility='collapsed')=='Live forecast'
+if live:
+    auto_refresh()
 with dates:
     if live:
         today=datetime.now(NY).date()
