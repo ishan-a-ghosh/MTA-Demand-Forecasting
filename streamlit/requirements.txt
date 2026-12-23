@@ -1,0 +1,11 @@
+streamlit>=1.55,<2
+plotly>=6,<8
+pydeck>=0.9.1,<1
+pandas>=2.2,<3
+pyarrow>=16
+xgboost>=3.1,<4
+scikit-learn==1.7.2
+joblib>=1.4
+holidays>=0.60
+requests>=2.32
+tzdata
