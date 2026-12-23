@@ -1,0 +1,49 @@
+name: Daily SubwayPulse forecasts
+on:
+  schedule:
+    - cron: '17 5 * * *'
+      timezone: America/New_York
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/daily_forecast.yml'
+      - 'streamlit/daily_forecast.py'
+      - 'streamlit/forecast.py'
+      - 'streamlit/best_model.ubj'
+      - 'streamlit/preprocessor.joblib'
+      - 'streamlit/stations.parquet'
+
+permissions:
+  contents: write
+concurrency:
+  group: subwaypulse-daily
+  cancel-in-progress: false
+
+jobs:
+  forecast:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: streamlit/requirements.txt
+      - name: Install CPU inference dependencies
+        run: |
+          python -m pip install 'pandas>=2.2,<3' 'pyarrow>=16' 'xgboost-cpu==3.5.0' 'scikit-learn==1.7.2' joblib holidays requests tzdata
+      - name: Generate and verify all station-hours
+        run: python streamlit/daily_forecast.py
+      - name: Publish validated snapshot for Streamlit
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f -- streamlit/network_forecast.parquet
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Refresh SubwayPulse hourly predictions"
+          git push origin HEAD:main

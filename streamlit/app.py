@@ -45,6 +45,18 @@ def artifacts():
 def weather(lat,lon,today):
     return fetch(lat,lon)
 
+@st.cache_data(max_entries=6, show_spinner=False)
+def network_day(day, version):
+    start = pd.Timestamp(day, tz=NY)
+    end = start + pd.DateOffset(days=1)
+    frame = pd.read_parquet(
+        root / "network_forecast.parquet",
+        filters=[(ts, ">=", start), (ts, "<", end)],
+    )
+    if frame.empty:
+        return None
+    return frame.sort_values(ts)
+
 import time
 
 @st.fragment(run_every="60s")
@@ -83,8 +95,26 @@ with dates:
         date=st.date_input('Service date',pd.Timestamp('2026-09-16').date(),min_value=pd.Timestamp('2026-07-01').date(),max_value=pd.Timestamp('2026-09-30').date(),format="MM/DD/YYYY")
 if date is None:
     st.stop()
+network = None
+fresh = False
 if live:
     s=pd.read_parquet(root/'stations.parquet').set_index(sid).sort_values('station_complex')
+    snapshot = root / "network_forecast.parquet"
+    try:
+        network = network_day(date, snapshot.stat().st_mtime_ns)
+    except (OSError, ValueError, KeyError):
+        network = None
+    if network is not None:
+        hours = pd.date_range(date, date+timedelta(days=1), tz=NY, freq="h", inclusive="left")
+        if (len(network) != len(s)*len(hours) or network.duplicated([sid,ts]).any()
+                or not network[sid].isin(s.index).all() or not network[ts].isin(hours).all()):
+            network = None
+    if network is not None:
+        s["total"] = network.groupby(sid).forecast.sum()
+        fresh = st.toggle("Refresh selected station with live weather", key="fresh_weather",
+                          help="The map keeps its daily totals. The station chart uses weather cached for up to 30 minutes.")
+    else:
+        st.caption("No saved network forecast for this date. Using on-demand station forecasts.")
 else:
     d,s=load_day(date)
 if st.session_state.get('station') not in s.index:
@@ -97,7 +127,8 @@ with left,st.container(border=True):
     st.markdown('<div class="eyebrow">NETWORK • '+date.strftime('%A, %B %d').upper()+'</div>',unsafe_allow_html=True)
     period='All day'
     if live:
-        s['label']='Select for forecast'
+        s['label'] = ('Select for forecast' if network is None else
+                      s.total.map(lambda x: f'{x:,.0f} predicted riders'))
     else:
         period=st.select_slider('Map time (New York)',options=['All day']+[f'{h:02}:00' for h in range(24)])
         amounts=s.total if period=='All day' else d[d.hour==int(period[:2])].set_index(sid).forecast
@@ -111,7 +142,10 @@ with left,st.container(border=True):
         initial_view_state=pdk.ViewState(latitude=40.728,longitude=-73.944,zoom=9.75),
         tooltip={'text':'{station_complex}\n{borough} · {label}'})
     st.pydeck_chart(deck,key='network',on_select=clicked,height=455)
-    if live:
+    if live and network is not None:
+        stamp = network.retrieved_at.max()
+        st.caption(f"{s.total.sum():,.0f} predicted riders · {len(s)} complexes · Daily batch completed weather retrieval {stamp:%b %d, %H:%M %Z}. Hover for totals or click for hourly predictions.")
+    elif live:
         st.caption('Click a station to predict its hourly ridership. The selected station is orange.')
     else:
         st.caption(f'{amounts.sum():,.0f} predicted riders · {len(s)} complexes · {period}  |  Hover for ridership. Click to select a station.')
@@ -119,18 +153,23 @@ with right,st.container(border=True):
     st.markdown('<div class="eyebrow">STATION • '+row.borough.upper()+'</div>',unsafe_allow_html=True)
     st.selectbox('Find a station',list(s.index),format_func=lambda i:s.at[i,'station_complex'],key='station',label_visibility='collapsed')
     if live:
-        try:
-            with st.spinner('Loading weather and predicting ridership…'):
-                data,updated=weather(row.latitude,row.longitude,today)
-                w=parse(data,date)
-                a,holiday=predict(w,selected,row.borough,artifacts())
-        except (RequestException,ValueError,KeyError,TypeError,FileNotFoundError,XGBoostError) as error:
-            st.error('Forecast unavailable. Check the connection and model files or try a closer date.')
-            st.caption(str(error))
-            if st.button('Retry forecast'):
-                weather.clear(row.latitude,row.longitude,today)
-                st.rerun()
-            st.stop()
+        if network is not None and not fresh:
+            a = network.loc[network[sid] == selected].copy().reset_index(drop=True)
+            holiday = a.pop("holiday_name").iloc[0]
+            updated = a.pop("retrieved_at").iloc[0]
+        else:
+            try:
+                with st.spinner('Loading weather and predicting ridership…'):
+                    data,updated=weather(row.latitude,row.longitude,today)
+                    w=parse(data,date)
+                    a,holiday=predict(w,selected,row.borough,artifacts())
+            except (RequestException,ValueError,KeyError,TypeError,FileNotFoundError,XGBoostError) as error:
+                st.error('Forecast unavailable. Check the connection and model files or try a closer date.')
+                st.caption(str(error))
+                if st.button('Retry forecast'):
+                    weather.clear(row.latitude,row.longitude,today)
+                    st.rerun()
+                st.stop()
         st.caption(date.strftime('%A, %b %d') + (' · '+holiday if holiday else '') + ' · New York time')
     peak=a.loc[a.forecast.idxmax()]
     m1,m2,m3=st.columns(3)
@@ -156,7 +195,8 @@ with right,st.container(border=True):
     st.plotly_chart(fig,theme=None,config={'displayModeBar':False})
     if live:
         st.caption(f"Peak-hour weather · {peak.temperature_2m:.1f} °C · {peak.precipitation:.1f} mm precipitation · {peak.wind_speed_10m:.0f} km/h wind")
-        st.caption(f"[Open-Meteo](https://open-meteo.com/) · Retrieved {updated:%b %d, %H:%M %Z}")
+        source = "Daily batch" if network is not None and not fresh else "On demand"
+        st.caption(f"{source} · [Open-Meteo](https://open-meteo.com/) · Retrieved {updated:%b %d, %H:%M %Z}")
     else:
         n=a.ridership.count()
         mae=(a.forecast-a.ridership).abs().mean()
@@ -173,7 +213,7 @@ if live:
         st.dataframe(table,hide_index=True)
 with st.expander('About the model and data'):
     if live:
-        st.write('XGBoost estimates hourly entries using station, borough, local calendar, U.S. federal holidays and station-coordinate weather forecasts. Weather is cached for 30 minutes. Today includes estimates for elapsed hours. Daylight saving dates can contain 23 or 25 hours.')
+        st.write('XGBoost estimates hourly entries using station, borough, local calendar, U.S. federal holidays and station-coordinate weather forecasts. Daily forecasts cover the entire network. On-demand weather is cached for 30 minutes. Today includes estimates for elapsed hours. Daylight saving dates can contain 23 or 25 hours.')
         st.write('Training used borough weather through June 2026. These estimates use forecast weather and do not account for service disruptions, special events or new ridership trends. Historical accuracy may differ. Negative estimates are set to zero for display.')
     else:
         st.write('These are historical predictions for July–September 2026 using recorded weather, holiday status, station, borough and calendar features. The model was refit on data through June 2026. Times use the source’s New York clock.')
