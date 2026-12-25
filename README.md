@@ -2,11 +2,9 @@
 
 *How predictable is New York City's subway traffic? I trained four models to forecast hourly ridership across 426 station complexes. On a historical test set, XGBoost reduced root mean squared error (RMSE) by 72% relative to linear regression.*
 
-**[Explore Subway Pulse](https://subwaypulse.streamlit.app/)** · [Model results](#results) · [Run locally](#run-locally)
-
-## Overview
-
 Select a station on the map to see its projected ridership by hour, identify its busiest hour, or compare past predictions with recorded entries.
+
+**[Explore Subway Pulse](https://subwaypulse.streamlit.app/)** · [Model results](#results) · [Run locally](#run-locally)
 
 ## Results
 
@@ -14,7 +12,7 @@ I evaluated all four models on **924,078 station-hours** with recorded ridership
 
 ![Test RMSE in riders per station-hour for OLS (502.81), Elastic Net (502.94), XGBoost (139.56), and the multilayer perceptron (145.05)](results/01_model_comparison.png)
 
-One possible explanation for the gap between the linear and nonlinear models is how they handle rush hour. For instance, the linear models I specified assign the same 8 a.m. adjustment to every station. XGBoost and the neural network can learn a different morning rush hour pattern for each station. Both reduced RMSE by more than 70% relative to ordinary least squares (OLS), while Elastic Net performed about as well as OLS.
+The superior performance of XGBoost and the multilayer perceptron (MLP) may reflect their ability to capture interactions between station identity and temporal variables, such as station-specific rush hour patterns. Both reduced RMSE by more than 70% relative to ordinary least squares (OLS), while Elastic Net performed about as well as OLS.
 
 ## Data
 
@@ -26,7 +24,7 @@ The MTA data cover hourly entries at each station complex from January 2023 thro
 | Calendar | Year, month, day of the week, hour and public holiday status |
 | Weather | Temperature, precipitation, snowfall, relative humidity and wind speed |
 
-## Data engineering
+## Data Engineering
 
 I wrote a [Python pipeline](etl_pipeline.py) to retrieve MTA records in weekly batches, sum ridership across fare and payment categories for each station-hour, and store the results in PostgreSQL. A separate lookup table stores station names, coordinates and boroughs. The pipeline saves its progress so an interrupted download can resume.
 
@@ -58,11 +56,11 @@ I sampled roughly the same number of test hours per station and grouped SHAP val
 
 ![Station complex and hour of day had the largest mean absolute grouped SHAP values for XGBoost, followed by borough and day of week.](results/04_xgboost_shap.png)
 
-Station complex and hour of day contributed the most to XGBoost's predictions. Each weather variable contributed less, on average, than the day of the week. SHAP values reflect predictive importance and cannot be interpreted causally.
+Station complex and hour of day contributed the most to XGBoost's predictions. Each weather variable contributed less, on average, than the day of the week.
 
 [View MLP feature importance](results/05_mlp_shap.png) · [View Elastic Net feature importance](results/06_elastic_net_shap.png)
 
-## Dashboard and deployment
+## Dashboard and Deployment
 
 **Live forecast.** [GitHub Actions](.github/workflows/daily_forecast.yml) runs a daily job to generate hourly predictions for all 426 complexes covering today and the next two days. The pipeline checks for missing or duplicate station-hours and invalid values before publishing the forecast.
 
@@ -70,15 +68,11 @@ You can also select an individual station up to 15 days ahead. The app retrieves
 
 **Historical performance.** Select a date from July through September 2026 to compare hourly predictions with recorded entries. Missing observations appear as gaps and are excluded from error calculations. The dashboard floors negative predictions at zero for display. Download the station CSV to see both raw and adjusted predictions.
 
-## Applications
+## Limitations and Next Steps
 
-Hourly ridership forecasts could inform station staffing, resource allocation, and service scheduling across the MTA network.
+Because the test set incorporates observed weather conditions, reported performance may overstate real-world forecasting accuracy. The model can also predict entries during closures because it lacks data on service disruptions and special events.
 
-## Limitations and next steps
-
-The historical test used recorded weather, so the reported errors exclude weather forecast errors. The model can also predict entries during closures because it lacks data on service disruptions and special events. Estimating crowding on individual trains would require route, transfer and service frequency data.
-
-### Next steps
+### Next Steps
 
 - Compare XGBoost with each station's average ridership for the same hour and day of the week.
 - Use archived weather forecasts to measure how accuracy varies by forecast horizon.
@@ -92,7 +86,7 @@ The historical test used recorded weather, so the reported errors exclude weathe
 | Interpretation and visualization | SHAP, Matplotlib, Plotly, PyDeck |
 | Deployment | Streamlit, GitHub Actions |
 
-## Repository guide
+## Repository Guide
 
 | File or directory | Purpose |
 | --- | --- |
@@ -104,7 +98,7 @@ The historical test used recorded weather, so the reported errors exclude weathe
 | [streamlit/daily_forecast.py](streamlit/daily_forecast.py) | Generate and validate network forecasts |
 | [streamlit/build_data.py](streamlit/build_data.py) | Rebuild the dashboard's historical data from the original inputs and model files |
 
-## Run locally
+## Run Locally
 
 The repository includes the trained model, preprocessor and historical dashboard data. To run the app with Python 3.12 on macOS or Linux, use the following commands.
 
@@ -121,7 +115,7 @@ Open [localhost:8501](http://localhost:8501). The map and on-demand weather requ
 
 **Reproducing the training experiments** requires additional dependencies and the original `ridership.parquet`, `stations.parquet`, `weather.parquet` and `calendar.parquet` files. The repository includes only some of these inputs. To populate PostgreSQL, copy [`.env.example`](.env.example) to `.env`, set `DATABASE_URL` and run `etl_pipeline.py`. The training script assumes GPU access.
 
-## Data sources
+## Data Sources
 
 - MTA Subway Hourly Ridership via New York State Open Data, [2020–2024](https://data.ny.gov/d/wujg-7c2s) and [2025 onward](https://data.ny.gov/d/5wq4-mkjj)
 - [Open-Meteo](https://open-meteo.com/) for live weather forecasts
