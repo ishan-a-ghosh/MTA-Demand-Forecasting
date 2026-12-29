@@ -36,8 +36,8 @@ ROUTE_LIST = re.compile(r" \(([A-Z0-9]+(?:,[A-Z0-9]+)*)\)")
 def stylesheet():
     font = b64encode((ASSETS / "inter-latin.woff2").read_bytes()).decode()
     css = (ASSETS / "dashboard.css").read_text(encoding="utf-8")
-    # Use CSS masks so the icons follow the text palette in Streamlit's HTML renderer.
-    for name in ("clock", "cloud-rain", "thermometer", "wind", "map-pin", "download"):
+    # Embed the roundel and the monochrome icon masks in the stylesheet.
+    for name in ("s", "clock", "cloud-rain", "thermometer", "wind", "map-pin", "download"):
         svg = (ASSETS / f"{name}.svg").read_text(encoding="utf-8")
         svg = svg.replace('stroke-width="2"', 'stroke-width="1.5"')
         data = b64encode(svg.encode()).decode()

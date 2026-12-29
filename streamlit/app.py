@@ -88,7 +88,7 @@ def auto_refresh():
 
 
 with st.container(key="masthead", horizontal=True, vertical_alignment="center", gap=None):
-    st.html('<h1 class="brand"><span aria-hidden="true">S</span>Subway Pulse</h1>', width="content")
+    st.html('<h1 class="brand">Subway Pulse</h1>', width="content")
     live = (
         st.radio(
             "View",
@@ -227,16 +227,15 @@ with left, st.container(key="map_panel", gap=None):
             "<div>No saved network forecast for this date. Select a station for an on-demand forecast.</div></div>"
         )
     else:
-        if live:
-            total = s.total.sum()
-            caption = f"Weather retrieved {timestamp(network.retrieved_at.max())}"
-        else:
-            total = amounts.sum()
+        total = s.total.sum() if live else amounts.sum()
+        period_note = ""
+        if not live:
             caption = "All day" if period == "All day" else f"At {clock_hour(int(period[:2]))}"
+            period_note = f"<span>{caption}</span>"
         st.html(
             f'<div class="map-meta"><div class="network-total"><span><strong>{total:,.0f}</strong> predicted riders</span>'
             f"<span>{len(s)} station complexes</span></div>"
-            f'<div class="map-note"><span>Hover for totals or select a station</span><span>{caption}</span></div></div>'
+            f'<div class="map-note"><span>Hover for totals or select a station</span>{period_note}</div></div>'
         )
 
 with right, st.container(key="station_panel", gap=None):

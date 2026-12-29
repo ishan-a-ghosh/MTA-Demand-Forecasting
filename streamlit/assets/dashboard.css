@@ -62,11 +62,14 @@ header[data-testid="stHeader"] { background: transparent; height: 0; }
   display: flex; gap: 12px; align-items: center; font-size: 24px; line-height: 32px;
   white-space: nowrap;
 }
-.brand span, .roundel {
+.brand::before {
+  content: ""; flex: none; width: 36px; aspect-ratio: 1;
+  background: icon(s) center / contain no-repeat;
+}
+.roundel {
   display: inline-grid; place-items: center; font-weight: 600;
   border-radius: 50%; font-family: var(--ui); flex: none;
 }
-.brand span { width: 36px; height: 36px; background: var(--blue); color: white; font-size: 24px; }
 .st-key-views { margin-left: 48px; margin-right: auto; }
 .st-key-views [role="radiogroup"] { gap: 28px; align-items: stretch; padding: 0; flex-wrap: nowrap; }
 .st-key-views label:has(input) {
@@ -191,7 +194,7 @@ header[data-testid="stHeader"] { background: transparent; height: 0; }
 @media (max-width: 640px) {
   .stApp .block-container { padding: 0 12px 20px; }
   .stApp h1.brand { font-size: 18px; gap: 8px; }
-  .brand span { width: 28px; height: 28px; font-size: 18px; }
+  .brand::before { width: 28px; }
   .timezone { font-size: 12px; margin-right: 8px; gap: 0; }
   .timezone > span { display: none; }
   .timezone::after { content: "ET"; }
