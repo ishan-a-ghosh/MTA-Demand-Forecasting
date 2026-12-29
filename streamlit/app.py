@@ -172,27 +172,40 @@ with left, st.container(key="map_panel", gap=None):
         )
         amounts = s.total if period == "All day" else d[d.hour == int(period[:2])].set_index(sid).forecast
         s["label"] = amounts.map(lambda x: f"{x:,.0f} riders")
-    s["color"] = [[243, 101, 23, 255] if i == selected else [0, 85, 200, 208] for i in s.index]
-    s["radius"] = [9 if i == selected else 4 for i in s.index]
-    s["outline"] = [3 if i == selected else 1 for i in s.index]
-    points = s.reset_index().sort_values(sid, key=lambda x: x == selected)
+    # PyDeck retains picks by row index. Draw the highlight separately so a
+    # station change never moves the other stops to different indices.
+    points = s.reset_index()
     layer = pdk.Layer(
         "ScatterplotLayer",
         id="stops",
         data=points,
         get_position=["longitude", "latitude"],
-        get_radius="radius",
+        get_radius=4,
         radius_units=pdk.types.String("pixels"),
-        get_fill_color="color",
+        get_fill_color=[0, 85, 200, 208],
         pickable=True,
         auto_highlight=True,
         stroked=True,
         get_line_color=[255, 255, 255],
-        get_line_width="outline",
+        get_line_width=1,
+        line_width_units=pdk.types.String("pixels"),
+    )
+    marker = pdk.Layer(
+        "ScatterplotLayer",
+        id="selected-station",
+        data=points[points[sid] == selected],
+        get_position=["longitude", "latitude"],
+        get_radius=9,
+        radius_units=pdk.types.String("pixels"),
+        get_fill_color=[243, 101, 23, 255],
+        pickable=False,
+        stroked=True,
+        get_line_color=[255, 255, 255],
+        get_line_width=3,
         line_width_units=pdk.types.String("pixels"),
     )
     deck = pdk.Deck(
-        layers=[layer],
+        layers=[layer, marker],
         map_style="light",
         map_provider="carto",
         initial_view_state=pdk.ViewState(latitude=40.735, longitude=-73.94, zoom=9.4 if live else 9.15),
