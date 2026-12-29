@@ -4,11 +4,11 @@ from html import escape
 from pathlib import Path
 
 import pandas as pd
-import pydeck as pdk
 from forecast import NY, fetch, load_model, parse, predict
 from presentation import (
     clock_hour,
-    icon,
+    network_map,
+    network_summary,
     ridership_chart,
     station_sign,
     statistics,
@@ -24,8 +24,14 @@ import streamlit as st
 root=Path(__file__).parent
 sid="station_complex_id"
 ts="transit_timestamp"
-st.set_page_config(page_title="Subway Pulse | NYC", page_icon=str(root / "assets" / "s.svg"), layout="wide")
+st.set_page_config(page_title="Subway Pulse | NYC", page_icon=str(root / "assets" / "pulse.svg"), layout="wide")
 st.html(stylesheet())
+
+measure_map = st.components.v2.component(
+    "subway_map_size",
+    js=(root / "assets" / "map-size.js").read_text(encoding="utf-8"),
+    isolate_styles=False,
+)
 
 
 @st.cache_data
@@ -38,9 +44,10 @@ def load_day(day):
     return d,stations.join(d.groupby(sid).forecast.sum().rename('total'),how='inner').sort_values('station_complex')
 
 def clicked():
-    pts=st.session_state['network']['selection']['objects'].get('stops',[])
-    if pts:
-        st.session_state.station=int(pts[0][sid])
+    picks = st.session_state.network["selection"]["objects"]
+    for layer, points in picks.items():
+        if layer.startswith("stops-") and points:
+            st.session_state.station = int(points[0][sid])
 
 
 @st.cache_resource
@@ -87,6 +94,17 @@ def auto_refresh():
         st.rerun()
 
 
+@st.dialog("Hourly ridership and weather", width="large")
+def hourly_table(records, station_name, day):
+    st.caption(f"{station_name} · {day:%b %d, %Y}")
+    table = records[
+        ["forecast", "temperature_2m", "relative_humidity_2m", "precipitation", "snowfall", "wind_speed_10m"]
+    ].round(1)
+    table.columns = ["Riders", "Temp (°C)", "Humidity (%)", "Precipitation (mm)", "Snow (cm)", "Wind (km/h)"]
+    table.insert(0, "Time", records[ts].dt.strftime("%I %p %Z").str.lstrip("0"))
+    st.dataframe(table, hide_index=True, width="stretch")
+
+
 with st.container(key="masthead", horizontal=True, vertical_alignment="center", gap=None):
     st.html('<h1 class="brand">Subway Pulse</h1>', width="content")
     live = (
@@ -99,7 +117,7 @@ with st.container(key="masthead", horizontal=True, vertical_alignment="center", 
         )
         == "Live forecast"
     )
-    st.html(f'<span class="timezone">{icon("clock")}<span>New York time</span></span>', width="content")
+    st.html('<span class="timezone"><span>New York time</span></span>', width="content")
     if live:
         auto_refresh()
         today = datetime.now(NY).date()
@@ -111,7 +129,7 @@ with st.container(key="masthead", horizontal=True, vertical_alignment="center", 
             format="MM/DD/YYYY",
             key="future",
             label_visibility="collapsed",
-            width=168,
+            width=152,
         )
     else:
         date = st.date_input(
@@ -121,7 +139,7 @@ with st.container(key="masthead", horizontal=True, vertical_alignment="center", 
             max_value=pd.Timestamp("2026-09-30").date(),
             format="MM/DD/YYYY",
             label_visibility="collapsed",
-            width=168,
+            width=152,
         )
 if date is None:
     st.stop()
@@ -153,93 +171,45 @@ selected = st.session_state.station
 if not live:
     a = d[d[sid] == selected].sort_values("hour")
 row = s.loc[selected]
-with st.container(key="panels"):
-    left, right = st.columns([1, 1])
+with st.container(key="panels", gap=None):
+    left, right = st.columns([3, 1], gap=None)
 
 with left, st.container(key="map_panel", gap=None):
-    day_label = date.strftime("%A, %B %d").replace(" 0", " ")
-    st.html(f'<div class="map-title"><h2>Network map</h2><span>{day_label}</span></div>')
+    stage = st.container(key="map_stage", gap=None)
     period = "All day"
-    if live:
-        s["label"] = (
-            "Select for forecast" if network is None else s.total.map(lambda x: f"{x:,.0f} predicted riders")
-        )
+    if not live:
+        with st.container(key="timeline", horizontal=True, vertical_alignment="center", gap=None):
+            st.html('<b class="time-label">Map time</b>', width="content")
+            with st.container(key="time_scale", gap=None):
+                period = st.select_slider(
+                    "Map time (New York)",
+                    options=["All day"] + [f"{h:02}:00" for h in range(24)],
+                    format_func=lambda v: v if v == "All day" else clock_hour(int(v[:2])),
+                    label_visibility="collapsed", key="period",
+                )
+                st.html(
+                    '<div class="time-ticks" aria-hidden="true">'
+                    + "".join(
+                        f'<span style="left:{(hour + 1) * 100 / 24}%">{clock_hour(hour)}</span>'
+                        for hour in (0, 6, 12, 18, 23)
+                    )
+                    + "</div>"
+                )
+    if period == "All day":
+        amounts = s.get("total")
     else:
-        period = st.select_slider(
-            "Map time (New York)",
-            options=["All day"] + [f"{h:02}:00" for h in range(24)],
-            format_func=lambda v: v if v == "All day" else clock_hour(int(v[:2])),
-        )
-        amounts = s.total if period == "All day" else d[d.hour == int(period[:2])].set_index(sid).forecast
-        s["label"] = amounts.map(lambda x: f"{x:,.0f} riders")
-    # PyDeck retains picks by row index. Draw the highlight separately so a
-    # station change never moves the other stops to different indices.
-    points = s.reset_index()
-    layer = pdk.Layer(
-        "ScatterplotLayer",
-        id="stops",
-        data=points,
-        get_position=["longitude", "latitude"],
-        get_radius=4,
-        radius_units=pdk.types.String("pixels"),
-        get_fill_color=[0, 85, 200, 208],
-        pickable=True,
-        auto_highlight=True,
-        stroked=True,
-        get_line_color=[255, 255, 255],
-        get_line_width=1,
-        line_width_units=pdk.types.String("pixels"),
-    )
-    marker = pdk.Layer(
-        "ScatterplotLayer",
-        id="selected-station",
-        data=points[points[sid] == selected],
-        get_position=["longitude", "latitude"],
-        get_radius=9,
-        radius_units=pdk.types.String("pixels"),
-        get_fill_color=[243, 101, 23, 255],
-        pickable=False,
-        stroked=True,
-        get_line_color=[255, 255, 255],
-        get_line_width=3,
-        line_width_units=pdk.types.String("pixels"),
-    )
-    deck = pdk.Deck(
-        layers=[layer, marker],
-        map_style="light",
-        map_provider="carto",
-        initial_view_state=pdk.ViewState(latitude=40.735, longitude=-73.94, zoom=9.4 if live else 9.15),
-        tooltip={
-            "text": "{station_complex}\n{borough} · {label}",
-            "style": {
-                "backgroundColor": "#151b26",
-                "color": "#fff",
-                "fontSize": "13px",
-                "padding": "8px 12px",
-                "borderRadius": "8px",
-            },
-        },
-    )
-    st.pydeck_chart(deck, key="network", on_select=clicked, height=484 if live else 416)
-    if live and network is None:
-        st.html(
-            f'<div class="map-meta"><strong>{len(s)} station complexes</strong>'
-            "<div>No saved network forecast for this date. Select a station for an on-demand forecast.</div></div>"
-        )
-    else:
-        total = s.total.sum() if live else amounts.sum()
-        period_note = ""
-        if not live:
-            caption = "All day" if period == "All day" else f"At {clock_hour(int(period[:2]))}"
-            period_note = f"<span>{caption}</span>"
-        st.html(
-            f'<div class="map-meta"><div class="network-total"><span><strong>{total:,.0f}</strong> predicted riders</span>'
-            f"<span>{len(s)} station complexes</span></div>"
-            f'<div class="map-note"><span>Hover for totals or select a station</span>{period_note}</div></div>'
-        )
+        amounts = d[d.hour == int(period[:2])].set_index(sid).forecast
+
+    with stage:
+        last_size = st.session_state.get("map_size", {}).get("size", [960, 736])
+        measure_map(data=last_size, key="map_size", on_size_change=lambda: None)
+        deck = network_map(s, amounts, selected, period, last_size)
+        st.pydeck_chart(deck, key="network", on_select=clicked, height="stretch")
+        st.html(network_summary(amounts, len(s), period))
 
 with right, st.container(key="station_panel", gap=None):
     name, routes = station_sign(row.station_complex)
+    st.html(f'<span class="borough">{escape(row.borough)}</span>')
     with st.container(key="picker", gap=None):
         st.html(f'<h2 class="station-title">{name}</h2>')
         st.selectbox(
@@ -249,15 +219,11 @@ with right, st.container(key="station_panel", gap=None):
             key="station",
             label_visibility="collapsed",
         )
-    st.html(
-        f'<div class="station-meta"><div class="routes" aria-label="Subway routes">{routes}</div>'
-        f'<span class="borough">{icon("map-pin")}{escape(row.borough)}</span></div>'
-    )
-    # Keep the existing switch alongside the readings it affects, below the chart.
-    chart_area = st.container(gap=None)
+    st.html(f'<div class="routes" aria-label="Subway routes">{routes}</div>')
+    chart_area = st.container(key="station_chart", gap=None)
     if live:
         with st.container(key="weather_bar", horizontal=True, vertical_alignment="center", gap=None):
-            readings = st.container(width="content", gap=None)
+            st.html('<h3>Peak weather</h3>', width="content")
             if network is not None:
                 fresh = st.toggle(
                     "Use live weather",
@@ -294,42 +260,41 @@ with right, st.container(key="station_panel", gap=None):
     peak = a.loc[a.forecast.idxmax()]
     chart_area.html(statistics(a.forecast.sum(), peak))
     chart_area.html('<h3 class="chart-title">Hourly ridership</h3>')
-    fig = ridership_chart(a, live, period, peak)
+    fig = ridership_chart(a, live, period, peak, last_size[1])
     chart_area.plotly_chart(fig, theme=None, config={"displayModeBar": False})
     if live:
-        readings.html(weather_readings(peak), width="content")
+        st.html(weather_readings(peak))
         source = "Daily batch" if network is not None and not fresh else "On demand"
-        details = (
-            f'{source} · <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>'
-            f"<br>Retrieved {timestamp(updated)}"
+        st.html(
+            f'<div class="source">{source} · <a href="https://open-meteo.com/" target="_blank" '
+            f'rel="noopener noreferrer">Open-Meteo</a> · {timestamp(updated)}</div>'
         )
     else:
         n = a.ridership.count()
         mae = (a.forecast - a.ridership).abs().mean()
-        details = (
-            f"{a.ridership.sum():,.0f} observed riders across {n} of 24 hours"
-            f"<br>Mean absolute error of {mae:,.1f} riders per observed hour"
-            if n
-            else "No recorded ridership for this date. Only model predictions are available."
-        )
+        if n:
+            st.html(
+                '<div class="comparison"><h3>Forecast accuracy</h3><dl>'
+                f'<div><dt>Observed riders</dt><dd>{a.ridership.sum():,.0f}</dd></div>'
+                f'<div><dt>Hours recorded</dt><dd>{n} of 24</dd></div>'
+                f'<div><dt>Mean absolute error</dt><dd>{mae:,.1f} riders/hour</dd></div></dl></div>'
+            )
+        else:
+            st.caption("No recorded ridership for this date. Only model predictions are available.")
     with st.container(key="station_footer", horizontal=True, vertical_alignment="center", gap=None):
-        st.html(f'<div class="source">{details}</div>', width="content")
+        if live and st.button("Hourly data", key="hourly_data", width="stretch"):
+            hourly_table(a, row.station_complex, date)
         st.download_button(
-            "Download station CSV",
+            "Download CSV",
             a.assign(station=row.station_complex).to_csv(index=False),
             f"station-{selected}-{date}.csv",
             "text/csv",
+            width="stretch",
         )
-if live:
-    with st.expander('Hourly ridership and weather'):
-        table=a[['forecast','temperature_2m','relative_humidity_2m','precipitation','snowfall','wind_speed_10m']].round(1)
-        table.columns=['Riders','Temp (°C)','Humidity (%)','Precipitation (mm)','Snow (cm)','Wind (km/h)']
-        table.insert(0, 'Time', a[ts].dt.strftime("%I %p %Z").str.lstrip("0"))
-        st.dataframe(table,hide_index=True)
-with st.expander('About the model and data'):
-    if live:
-        st.write('XGBoost estimates hourly entries using station, borough, local calendar, U.S. federal holidays and station-coordinate weather forecasts. Daily forecasts cover the entire network. On-demand weather is cached for 30 minutes. Today includes estimates for elapsed hours. Daylight saving dates can contain 23 or 25 hours.')
-        st.write('Training used borough weather through June 2026. These estimates use forecast weather and do not account for service disruptions, special events or new ridership trends. Historical accuracy may differ. Negative estimates are set to zero for display.')
-    else:
-        st.write('These are historical predictions for July–September 2026 using recorded weather, holiday status, station, borough and calendar features. The model was refit on data through June 2026. Times use the source’s New York clock.')
-        st.write('Daily totals sum hourly predictions after flooring negative values at zero. Missing observations appear as gaps and are excluded from error calculations. The CSV includes both raw predictions and adjusted forecasts. Map time updates station tooltips and highlights the hour on the daily chart.')
+    with st.expander('About the model and data'):
+        if live:
+            st.write('XGBoost estimates hourly entries using station, borough, local calendar, U.S. federal holidays and station-coordinate weather forecasts. Daily forecasts cover the entire network. On-demand weather is cached for 30 minutes. Today includes estimates for elapsed hours. Daylight saving dates can contain 23 or 25 hours.')
+            st.write('Training used borough weather through June 2026. These estimates use forecast weather and do not account for service disruptions, special events or new ridership trends. Historical accuracy may differ. Negative estimates are set to zero for display.')
+        else:
+            st.write('These are historical predictions for July–September 2026 using recorded weather, holiday status, station, borough and calendar features. The model was refit on data through June 2026. Times use the source’s New York clock.')
+            st.write('Daily totals sum hourly predictions after flooring negative values at zero. Missing observations appear as gaps and are excluded from error calculations. The CSV includes both raw predictions and adjusted forecasts. Map time updates station tooltips and highlights the hour on the daily chart.')

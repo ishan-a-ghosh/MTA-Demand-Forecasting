@@ -1,8 +1,10 @@
 [theme]
 base="light"
-primaryColor="#0055c8"
-backgroundColor="#f5f6f8"
-secondaryBackgroundColor="#ffffff"
-textColor="#151b26"
+primaryColor="#0039A6"
+backgroundColor="#FFFFFF"
+secondaryBackgroundColor="#F3F4F5"
+textColor="#171B21"
+font="Helvetica Neue, Helvetica, Arial, sans-serif"
+
 [client]
 toolbarMode="minimal"
