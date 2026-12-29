@@ -1,8 +1,8 @@
 [theme]
 base="light"
-primaryColor="#0054cb"
-backgroundColor="#f5f7fa"
-secondaryBackgroundColor="#e8eef6"
-textColor="#10233d"
+primaryColor="#0055c8"
+backgroundColor="#f5f6f8"
+secondaryBackgroundColor="#ffffff"
+textColor="#151b26"
 [client]
 toolbarMode="minimal"
