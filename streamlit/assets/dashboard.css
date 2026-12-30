@@ -1,6 +1,6 @@
 :root {
   --ui: "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --feedback: 150ms cubic-bezier(.22,1,.36,1);
+  --feedback: 280ms ease-in-out;
   --header: 64px;
   --workspace: calc(100dvh - var(--header));
   --gutter: 24px;
@@ -72,9 +72,15 @@ header[data-testid="stHeader"],
   display: grid; place-items: center; width: 36px; height: 36px; margin-left: 8px;
   border: 0; border-radius: 4px; color: var(--secondary); cursor: pointer; background: transparent;
 }
-#pulse-theme::before {
-  content: ""; width: 20px; height: 20px; background: currentColor;
-  mask: var(--theme-icon) center / contain no-repeat;
+.pulse-symbol { display: grid; width: 20px; height: 20px; }
+.pulse-symbol::before, .pulse-symbol::after {
+  content: ""; grid-area: 1 / 1; width: 20px; height: 20px; background: currentColor;
+  mask: icon(moon) center / contain no-repeat;
+  opacity: calc(1 - var(--night)); transform: rotate(calc(var(--night) * 24deg));
+  transition: opacity var(--feedback), transform var(--feedback), background-color var(--feedback);
+}
+.pulse-symbol::after {
+  mask-image: icon(sun); opacity: var(--night); transform: rotate(calc((var(--night) - 1) * 24deg));
 }
 #pulse-theme:hover { color: var(--blue); background: var(--surface); }
 .st-key-masthead :is([data-testid="stDateInputField"], [role="spinbutton"],
@@ -91,33 +97,70 @@ header[data-testid="stHeader"],
 }
 /* The tooltip contains the local hour. Hide Plotly’s duplicate slot index. */
 .st-key-station_chart .hoverlayer .axistext { display: none; }
-.st-key-network .mapboxgl-ctrl-group button:not(:disabled),
-.st-key-network .mapboxgl-ctrl.mapboxgl-ctrl-group,
-.st-key-network .mapboxgl-ctrl-attrib {
-  background-color: var(--panel); color: var(--secondary);
-}
-.st-key-network .mapboxgl-ctrl-group button:hover { background-color: var(--surface); }
-.st-key-network .mapboxgl-ctrl-attrib a { color: var(--blue); }
-.st-key-network .mapboxgl-ctrl-group button + button { border-color: var(--rule); }
-:root[data-pulse="dark"] .st-key-network :is(span.mapboxgl-ctrl-icon, .mapboxgl-ctrl-attrib-button) {
-  filter: invert(1);
-}
-.st-key-network .mapboxgl-ctrl-attrib .mapboxgl-ctrl-attrib-button { background-color: transparent; }
-.st-key-network .deck-tooltip { border: 1px solid var(--outline); }
-.st-key-map_stage[data-loading-style] .mapboxgl-canvas { visibility: hidden; }
 :root[data-pulse="dark"] [role="dialog"] { box-shadow: none; }
 .stApp .st-key-station_panel [data-testid="stAlert"] { color: var(--ink); }
 .stApp [data-testid="stExpander"] summary:hover { background: var(--surface); }
 
+/* Keep Plotly’s existing SVG geometry, hover targets and legend selection.
+   Only the presentation attributes change when the theme changes. */
+.st-key-station_chart .js-plotly-plot .main-svg { background: transparent !important; }
+.st-key-station_chart .js-plotly-plot :is(.bg,.annotation .bg) { fill: var(--canvas) !important; }
+.st-key-station_chart .js-plotly-plot .gridlayer path { stroke: var(--grid) !important; }
+.st-key-station_chart .js-plotly-plot .zerolinelayer path { stroke: var(--gray) !important; }
+.st-key-station_chart .js-plotly-plot :is(.xtick,.ytick,.legend) text { fill: var(--axis) !important; }
+.st-key-station_chart .js-plotly-plot :is(.barlayer path,.legend .legendpoints path) { fill: var(--bar) !important; }
+.st-key-station_chart .js-plotly-plot :is(.scatterlayer,.legend) .js-line { stroke: var(--ink) !important; }
+.st-key-station_chart .js-plotly-plot :is(.scatterlayer .point,.legend .legendpoints path.scatterpts) { fill: var(--ink) !important; }
+.st-key-station_chart .js-plotly-plot .shapelayer path { fill: var(--hour) !important; stroke: var(--ink) !important; }
+.st-key-station_chart .js-plotly-plot .annotation-text { fill: var(--peak) !important; }
+.st-key-station_chart .js-plotly-plot .hovertext path { fill: var(--panel) !important; stroke: var(--control) !important; }
+.st-key-station_chart .js-plotly-plot .hovertext text { fill: var(--ink) !important; }
+
+/* Once both maps are ready, composite two fixed frames. The old frame
+   stays opaque for the entire blend, so the page backing never shows. */
+:root.pulse-fade .stApp, :root.pulse-fade .stApp *,
+:root.pulse-fade .stApp *::before, :root.pulse-fade .stApp *::after { transition: none !important; }
+.pulse-fade .pulse-symbol { view-transition-name: pulse-symbol; }
+.pulse-fade::view-transition { pointer-events: none; }
+.pulse-fade::view-transition-group(root),
+.pulse-fade::view-transition-group(pulse-symbol) { animation: none; }
+.pulse-fade::view-transition-old(root) { animation: none; mix-blend-mode: normal; }
+.pulse-fade::view-transition-new(root) { animation: pulse-blend var(--feedback) both; mix-blend-mode: normal; }
+.pulse-fade::view-transition-old(pulse-symbol) { animation: symbol-out var(--feedback) both; }
+.pulse-fade::view-transition-new(pulse-symbol) { animation: symbol-in var(--feedback) both; }
+@keyframes pulse-blend { from { opacity: 0; } to { opacity: 1; } }
+@keyframes symbol-out {
+  from { opacity: 1; transform: rotate(0); }
+  to { opacity: 0; transform: rotate(calc(var(--night) * 40deg - 20deg)); }
+}
+@keyframes symbol-in {
+  from { opacity: 0; transform: rotate(calc(20deg - var(--night) * 40deg)); }
+  to { opacity: 1; transform: rotate(0); }
+}
+
+/* Direct color and opacity interpolation for browsers without view transitions. */
 @media (prefers-reduced-motion: no-preference) {
   .stApp, .stApp :is(.st-key-masthead, .st-key-station_panel, .st-key-timeline, .map-legend,
-    .network-summary, .st-key-map_panel, button, [data-testid="stDateInputField"], h1, h2, h3,
-    .borough, .source, .weather, .readings, dt, dd, a, summary) {
-    transition: background-color var(--feedback), color var(--feedback), border-color var(--feedback);
+    .network-summary, .map-legend span, .map-legend b, .network-summary strong, .st-key-map_panel,
+    button, [data-testid="stDateInputField"], [role="spinbutton"], h1, h2, h3, .timezone,
+    .borough, .source, .weather, .readings, dt, dd, a, summary, .comparison, .st-key-weather_bar,
+    .st-key-fresh_weather p, .symbol, .st-key-fresh_weather label > div, .st-key-period,
+    .st-key-station_panel details, .time-label, .time-ticks, .pulse-sign, .deck-tooltip,
+    .maplibregl-ctrl, .maplibregl-ctrl-icon) {
+    transition: background-color var(--feedback), color var(--feedback), border-color var(--feedback),
+      filter var(--feedback);
   }
+  .pulse-stops, .pulse-stops :is(g,.ring), .js-plotly-plot :is(path,rect,text) {
+    transition: fill var(--feedback), stroke var(--feedback);
+  }
+  .map-legend span::before {
+    transition: background-color var(--feedback), outline-color var(--feedback);
+  }
+  .pulse-map .pulse-frame { transition: opacity var(--feedback); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .stApp *, .stApp *::before, .stApp *::after { transition: none !important; }
+  .stApp, .stApp *, .stApp *::before, .stApp *::after { transition: none !important; }
+  .pulse-fade::view-transition-old(*), .pulse-fade::view-transition-new(*) { animation: none; }
 }
 
 /* A continuous, viewport-height map with one independently scrolling inspector. */
@@ -138,19 +181,51 @@ header[data-testid="stHeader"],
 .stApp .st-key-graphics {
   position: absolute; inset: 0; height: 100%; width: 100%;
 }
-.st-key-graphics > .st-key-map_size { position: absolute; width: 0; height: 0; }
-.st-key-graphics > .st-key-network { position: absolute; inset: 0; height: 100%; }
-.st-key-graphics > :has(.network-summary) {
-  position: absolute; inset: 0; z-index: 2; pointer-events: none;
+.stApp .st-key-graphics { pointer-events: none; z-index: 2; }
+.st-key-graphics > :has(.network-summary) { position: absolute; inset: 0; }
+.st-key-map_stage .pulse-map { position: absolute; inset: 0; font: 12px/20px var(--ui); }
+.pulse-map .pulse-frame, .pulse-stops {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
 }
-.st-key-network :is([data-testid="stDeckGlJsonChart"],[data-testid="stDeckGlJsonChart"] > div,
-  [data-testid="stFullScreenFrame"], .mapboxgl-map, canvas) { border-radius: 0; }
-.st-key-network [data-testid="stDeckGlJsonChartZoomButton"] { top: 52px; right: 52px; }
-.st-key-network .mapboxgl-ctrl.mapboxgl-ctrl-group {
-  border: 1px solid var(--gray); box-shadow: none; border-radius: 4px;
+.pulse-map .pulse-frame.dark { opacity: var(--night); }
+.pulse-map .pulse-frame.light { opacity: calc(1 - var(--night)); }
+.pulse-map .pulse-frame * { pointer-events: none; }
+.pulse-stops { stroke: var(--rim); }
+.pulse-stops .low-demand { stroke: var(--low-demand-rim, var(--rim)); }
+.pulse-stops circle { stroke-width: 1px; r: 4.5px; cursor: pointer; pointer-events: all; }
+.pulse-stops .stop:hover { fill: var(--ink) !important; }
+.pulse-stops .ring { stroke-width: 2px; r: 6px; }
+.pulse-stops .outer { r: 10px; fill: var(--sign) !important; }
+.pulse-sign, .deck-tooltip {
+  position: absolute; pointer-events: none; left: 0; top: 0; background: var(--sign); color: var(--letter);
 }
-.st-key-network .mapboxgl-ctrl-group button:not(:disabled) { height: 32px; width: 32px; }
-.st-key-network .deck-tooltip { max-width: min(300px, 72vw); line-height: 18px; }
+.pulse-sign { padding: 4px 8px; font: 600 13px/15px Arial,sans-serif; white-space: nowrap; }
+.pulse-map .deck-tooltip {
+  padding: 8px 12px; border: 1px solid var(--outline); border-radius: 2px; max-width: min(300px,72vw);
+  white-space: pre-line; line-height: 18px; font-size: 13px;
+}
+@container map (width < 680px) {
+  .pulse-stops .stop { r: 3.5px; }
+  .pulse-sign { font-size: 12px; }
+}
+.pulse-map .maplibregl-ctrl.maplibregl-ctrl-group {
+  border: 1px solid var(--gray); box-shadow: none; border-radius: 4px; background: var(--panel);
+}
+.pulse-map .maplibregl-ctrl-group button { width: 32px; height: 32px; border-color: var(--rule); }
+.pulse-map .maplibregl-ctrl-group button:hover { background-color: var(--surface); }
+.pulse-map .maplibregl-ctrl-top-right .maplibregl-ctrl { margin: 8px 18px 0 0; }
+.pulse-map .maplibregl-ctrl-fullscreen .maplibregl-ctrl-icon,
+.pulse-map .maplibregl-ctrl-shrink .maplibregl-ctrl-icon { background-size: 22px; }
+@media (hover: hover) {
+  .pulse-map:not(:hover,:focus-within) .maplibregl-ctrl-group:has(.maplibregl-ctrl-fullscreen) {
+    opacity: 0;
+  }
+}
+.pulse-map .maplibregl-ctrl.maplibregl-ctrl-attrib { background-color: var(--panel); color: var(--secondary); }
+.pulse-map .maplibregl-ctrl-bottom-right:has(.maplibregl-compact-show) { z-index: 3; }
+.pulse-map .maplibregl-ctrl-attrib a { color: var(--blue); }
+.pulse-map .maplibregl-ctrl-attrib-button { background-color: transparent; }
+.pulse-map :is(.maplibregl-ctrl-icon,.maplibregl-ctrl-attrib-button) { filter: invert(var(--night)); }
 .network-summary, .map-legend {
   position: absolute; left: 20px; background: var(--panel); border: 1px solid var(--outline);
   border-radius: 3px; color: var(--secondary); font-size: 13px; line-height: 20px;
@@ -165,7 +240,13 @@ header[data-testid="stHeader"],
 .map-legend { bottom: 20px; padding: 12px 16px; font-size: 12px; line-height: 16px; }
 .map-legend b { font-weight: 600; font-size: 13px; color: var(--ink); }
 .map-legend > div { display: flex; gap: 2px; margin-top: 8px; }
-.map-legend span { pointer-events: auto; border-top: 10px solid; padding-top: 4px; width: 36px; text-align: center; }
+.map-legend span { pointer-events: auto; width: 36px; text-align: center; }
+.map-legend span::before {
+  content: ""; display: block; height: 10px; margin-bottom: 4px; background: var(--swatch);
+}
+.map-legend span:nth-child(-n+2)::before {
+  outline: 1px solid var(--low-demand-rim, transparent); outline-offset: -1px;
+}
 .stApp .st-key-timeline {
   flex: none; padding: 0 40px 0 24px; height: var(--track); border-top: 1px solid var(--rule);
   background: var(--canvas); display: flex; gap: 40px; flex-wrap: nowrap;
@@ -175,6 +256,8 @@ header[data-testid="stHeader"],
 .st-key-time_scale { position: relative; }
 .st-key-period [data-testid="stSlider"] { padding-top: 0; }
 .st-key-period [data-testid="stSliderTickBar"] { visibility: hidden; }
+.st-key-period [data-testid="stSliderThumbValue"] { color: var(--blue); }
+.st-key-period div:has(> [data-testid="stSliderThumbValue"]) { background-color: var(--blue); }
 /* Keep the native slider fill and lift only its low-contrast inactive track. */
 :root[data-pulse="dark"] .st-key-period div:has(+ div > [data-testid="stSliderThumbValue"]) {
   background-color: var(--gray); background-blend-mode: lighten;
@@ -191,7 +274,8 @@ header[data-testid="stHeader"],
   .network-summary { top: 12px; left: 12px; padding: 8px 12px; font-size: 12px; line-height: 16px; }
   .network-summary strong { font-size: 22px; line-height: 24px; }
   .map-legend { left: 12px; bottom: 12px; padding: 8px 12px; }
-  .map-legend span { width: 32px; font-size: 11px; border-top-width: 8px; }
+  .map-legend span { width: 32px; font-size: 11px; }
+  .map-legend span::before { height: 8px; }
   .map-legend b { font-size: 12px; }
   .map-legend > div { margin-top: 4px; }
 }

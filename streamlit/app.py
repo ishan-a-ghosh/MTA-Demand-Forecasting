@@ -28,9 +28,14 @@ st.set_page_config(page_title="Subway Pulse | NYC", page_icon=str(root / "assets
 initial_mode = st.context.theme.type or "light"
 st.html(stylesheet(initial_mode))
 
+assets = root / "assets"
+# Streamlit serves the pinned renderer locally, including its worker, without a CDN script.
 display_options = st.components.v2.component(
     "subway_display",
-    js=(root / "assets" / "map-size.js").read_text(encoding="utf-8"),
+    js=(assets / "vendor/maplibre-gl.js").read_text(encoding="utf-8")
+    + "\n"
+    + (assets / "network.js").read_text(encoding="utf-8"),
+    css="/* MapLibre controls */\n" + (assets / "vendor/maplibre-gl.css").read_text(encoding="utf-8"),
     isolate_styles=False,
 )
 
@@ -45,10 +50,9 @@ def load_day(day):
     return d,stations.join(d.groupby(sid).forecast.sum().rename('total'),how='inner').sort_values('station_complex')
 
 def clicked():
-    picks = st.session_state.network["selection"]["objects"]
-    for layer, points in picks.items():
-        if layer.startswith("stops-") and points:
-            st.session_state.station = int(points[0][sid])
+    pick = st.session_state.network.get("pick")
+    if pick is not None:
+        st.session_state.station = int(pick)
 
 
 @st.cache_resource
@@ -144,7 +148,7 @@ with st.container(key="masthead", horizontal=True, vertical_alignment="center", 
         )
     st.html(
         '<button id="pulse-theme" type="button" aria-label="Switch color theme" '
-        'title="Switch color theme"></button>',
+        'title="Switch color theme"><span class="pulse-symbol" aria-hidden="true"></span></button>',
         width="content",
     )
 if date is None:
@@ -209,24 +213,29 @@ with left, st.container(key="map_panel", gap=None):
 
 @st.fragment
 def graphics(chart=None, records=None, peak_row=None):
-    """Redraw only the two graphics on theme/size changes, using existing data."""
+    """Only a viewport resize or a station pick needs a Python update."""
     if st.session_state.station != selected:
         # A map pick also changes the station information and CSV outside this fragment.
         st.rerun()
-    prefs = st.session_state.get("map_size", {})
-    size = prefs.get("size", [960, 736])
-    mode = "dark" if prefs.get("scheme", initial_mode) == "dark" else "light"
     with st.container(key="graphics", gap=None):
-        display_options(
-            data={"size": size, "scheme": mode}, key="map_size",
-            on_size_change=lambda: None, on_scheme_change=lambda: None,
+        network_view = display_options(
+            data={**network_map(s, amounts, selected, period), "initial": initial_mode},
+            key="network",
+            height="stretch",
+            on_height_change=lambda: None,
+            on_pick_change=clicked,
         )
-        deck = network_map(s, amounts, selected, period, size, mode)
-        st.pydeck_chart(deck, key="network", on_select=clicked, height="stretch")
-        st.html(network_summary(amounts, len(s), period, mode))
+        peak_style = ""
+        if chart is not None:
+            peak_index = records.index.get_loc(peak_row.name) + 1
+            peak_style = (
+                "<style>.st-key-station_chart .js-plotly-plot .bars "
+                f".point:nth-child({peak_index}) path {{fill: var(--peak) !important;}}</style>"
+            )
+        st.html(peak_style + network_summary(amounts, len(s), period))
     if chart is not None:
-        # A single placeholder replaces the previous plot on a fragment rerun.
-        fig = ridership_chart(records, live, period, peak_row, size[1], mode)
+        height = network_view.height or 736
+        fig = ridership_chart(records, live, period, peak_row, height, initial_mode)
         chart.plotly_chart(fig, theme=None, config={"displayModeBar": False}, key="hourly_plot")
 
 

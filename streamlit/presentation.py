@@ -3,12 +3,10 @@
 import re
 from base64 import b64encode
 from bisect import bisect_right
-from html import escape
-from math import asinh, atan, degrees, log2, radians, sinh, tan
+from html import escape, unescape
 from pathlib import Path
 
 import plotly.graph_objects as go
-import pydeck as pdk
 
 ASSETS = Path(__file__).parent / "assets"
 FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif'
@@ -16,8 +14,11 @@ FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif'
 # Most stations have far fewer riders than the busiest transfer complexes.
 DAILY_BREAKS = (2500, 5000, 10000, 20000, 40000)
 HOURLY_BREAKS = (25, 100, 250, 500, 1000)
-# One palette per mode for the page, map, legend and Plotly. The route
-# bullets below are service identifiers and never switch palettes.
+# Both scales run from low to high. The busiest stops contrast most with the basemap.
+DEMAND_COLORS = {
+    "light": ("#94C5F7", "#60A3EC", "#3983DE", "#175CCA", "#0039A6", "#001D59"),
+    "dark": ("#254575", "#345E98", "#407DBD", "#509CE5", "#76B8F8", "#BFDEFF"),
+}
 THEMES = {
     "light": {
         "canvas": "#FFFFFF",
@@ -41,7 +42,6 @@ THEMES = {
         "rim": "#FFFFFF",
         "sign": "#171B21",
         "letter": "#FFFFFF",
-        "demand": ("#94C5F7", "#60A3EC", "#3983DE", "#175CCA", "#0039A6", "#001D59"),
     },
     "dark": {
         "canvas": "#171717",
@@ -57,25 +57,17 @@ THEMES = {
         "divider": "#494949",
         "outline": "#4A4A4A",
         "hour": "rgba(237,237,237,0.10)",
-        "bar": "#487DD1",
-        "peak": "#AED5FF",
+        "bar": DEMAND_COLORS["dark"][2],
+        "peak": DEMAND_COLORS["dark"][-1],
         "axis": "#B8B8B8",
         "grid": "#383838",
         "station": "#669EFF",
         "rim": "#161616",
+        "low-demand-rim": "#A1BADA",
         "sign": "#EDEDED",
         "letter": "#171717",
-        "demand": ("#3769B4", "#427FDB", "#5898F4", "#7AB4FF", "#A6D2FF", "#D5EBFF"),
     },
 }
-BLUE = THEMES["light"]["blue"]
-DEMAND_COLORS = THEMES["light"]["demand"]
-
-
-def rgb(color):
-    return list(bytes.fromhex(color[1:]))
-
-
 ROUTE_COLORS = {
     line: color
     for lines, color in (
@@ -102,9 +94,9 @@ def stylesheet(initial="light"):
     # The first render already has the browser's scheme, even before the
     # theme button mounts. Subsequent changes use the data attribute.
     def variables(mode):
-        tokens = "".join(f"--{key}:{value};" for key, value in THEMES[mode].items() if key != "demand")
-        action = "sun" if mode == "dark" else "moon"
-        return tokens + f"--theme-icon:icon({action});"
+        tokens = "".join(f"--{key}:{value};" for key, value in THEMES[mode].items())
+        shades = "".join(f"--demand-{i}:{color};" for i, color in enumerate(DEMAND_COLORS[mode]))
+        return tokens + shades + f"--night:{int(mode == 'dark')};"
 
     css = (
         "".join(f':root[data-pulse="{mode}"]{{color-scheme:{mode};{variables(mode)}}}' for mode in THEMES)
@@ -172,8 +164,7 @@ def weather_readings(peak):
     )
 
 
-def network_summary(amounts, count, period, mode="light"):
-    colors = THEMES[mode]["demand"]
+def network_summary(amounts, count, period):
     if amounts is None:
         return (
             f'<div class="network-summary unavailable"><b>{count} stations</b>'
@@ -183,12 +174,12 @@ def network_summary(amounts, count, period, mode="light"):
     scope = f" at {clock_hour(int(period[:2]))}" if hourly else ""
     breaks = HOURLY_BREAKS if hourly else DAILY_BREAKS
     scale = []
-    for i, (value, color) in enumerate(zip((0, *breaks), colors)):
+    for i, value in enumerate((0, *breaks)):
         label = f"{value / 1000:g}k" if value >= 1000 else str(value)
         if i == len(breaks):
             label += "+"
         title = f"{value:,}–{breaks[i] - 1:,}" if i < len(breaks) else f"{value:,} or more"
-        scale.append(f'<span style="border-color:{color}" title="{title}">{label}</span>')
+        scale.append(f'<span style="--swatch:var(--demand-{i})" title="{title}">{label}</span>')
     return (
         f'<div class="network-summary"><strong>{amounts.sum():,.0f}</strong>'
         f"<span>Predicted riders{scope} · {count} stations</span></div>"
@@ -196,127 +187,24 @@ def network_summary(amounts, count, period, mode="light"):
     )
 
 
-def map_view(points, width, height):
-    """Fit the station bounds in Web Mercator, leaving room for map overlays."""
-    top = 80 if width < 680 else 40
-    # Reserve space below Coney Island when the legend reaches the network.
-    bottom = 88 if width < 900 or width < height * 1.25 else 40
-    left = points.longitude.min()
-    right = points.longitude.max()
-    south = degrees(asinh(tan(radians(points.latitude.min()))))
-    north = degrees(asinh(tan(radians(points.latitude.max()))))
-    scale = min(max(1, width - 48) / (right - left), max(1, height - top - bottom) / (north - south))
-    center = (south + north) / 2 + (top - bottom) / (2 * scale)
-    return pdk.ViewState(
-        latitude=degrees(atan(sinh(radians(center)))),
-        longitude=(left + right) / 2,
-        zoom=log2(scale * 360 / 512),
-    )
-
-
-def network_map(stations, amounts, selected, period, size, mode="light"):
-    palette = THEMES[mode]
-    ramp = [rgb(color) for color in palette["demand"]]
-    width, height = size
+def network_map(stations, amounts, selected, period):
+    """Send geometry and demand bands once for both basemaps."""
     points = stations[["station_complex", "borough", "latitude", "longitude"]].reset_index()
     breaks = HOURLY_BREAKS if period != "All day" else DAILY_BREAKS
     if amounts is None:
         points["label"] = "Select for forecast"
-        points["shade"] = [rgb(palette["station"])] * len(points)
+        points["band"] = -1
     else:
-        # Align by station ID, even when the hourly data are in a different order.
         values = amounts.reindex(stations.index).round().astype(int)
         points["label"] = [f"{v:,} predicted riders" for v in values]
-        points["shade"] = [ramp[bisect_right(breaks, v)] for v in values]
-    p = points[points.station_complex_id == selected].copy()
-    pos = ["longitude", "latitude"]
-    px = pdk.types.String("pixels")
-    # A new selection supersedes the last pick. Retire its layer ID to keep
-    # Streamlit's selection opacity from fading the network's quantitative colors.
-    stops = pdk.Layer(
-        "ScatterplotLayer",
-        id=f"stops-{selected}",
-        data=points,
-        get_position=pos,
-        get_radius=4 if width < 680 else 5,
-        radius_units=px,
-        get_fill_color="shade",
-        pickable=True,
-        auto_highlight=True,
-        highlight_color=[*rgb(palette["ink"]), 215],
-        stroked=True,
-        get_line_color=rgb(palette["rim"]),
-        get_line_width=1,
-        line_width_units=px,
-    )
-    rings = [
-        pdk.Layer(
-            "ScatterplotLayer",
-            id=f"selection-{radius}",
-            data=p,
-            get_position=pos,
-            get_radius=radius,
-            radius_units=px,
-            get_fill_color=color,
-            stroked=True,
-            get_line_color=rgb(palette["rim"]),
-            get_line_width=2,
-            line_width_units=px,
-            pickable=False,
-        )
-        for radius, color in ((11, rgb(palette["sign"])), (7, "shade"))
-    ]
-    # Keep the sign on the side with the most room. The sidebar has the full
-    # transfer name and line list, so the map can use the first entrance name.
-    title, _ = station_sign(p.station_complex.iloc[0])
-    view = map_view(points, width, height)
-    compact = width < 680
-    lon = p.longitude.iloc[0]
-    x = width / 2 + (lon - view.longitude) * 512 * 2**view.zoom / 360
-    west = lon < view.longitude
-    short_name = title.split(" / ")[0]
-    # Place the sign outside the dense Manhattan corridor. If it would clip
-    # at a narrow edge, the ring and the full station heading still identify it.
-    room = x if west else width - x
-    p["sign"] = short_name
-    sign = pdk.Layer(
-        "TextLayer",
-        id="name",
-        data=p,
-        get_position=pos,
-        get_text="sign",
-        get_text_anchor=pdk.types.String("end" if west else "start"),
-        get_pixel_offset=[-24 if west else 24, 0],
-        get_size=12 if compact else 13,
-        font_family=pdk.types.String("Arial"),
-        font_weight=600,
-        get_color=rgb(palette["letter"]),
-        background=True,
-        get_background_color=rgb(palette["sign"]),
-        background_padding=[8, 5],
-        pickable=False,
-        character_set=pdk.types.String("auto"),
-    )
-    layers = [stops, *rings]
-    if room >= 36 + len(short_name) * (6.5 if compact else 7):
-        layers.append(sign)
-    return pdk.Deck(
-        layers=layers,
-        map_style=mode,
-        map_provider="carto",
-        initial_view_state=view,
-        tooltip={
-            "text": "{station_complex}\n{borough} · {label}",
-            "style": {
-                "fontFamily": FONT,
-                "backgroundColor": palette["sign"],
-                "color": palette["letter"],
-                "fontSize": "13px",
-                "padding": "8px 12px",
-                "borderRadius": "2px",
-            },
-        },
-    )
+        points["band"] = [bisect_right(breaks, v) for v in values]
+
+    title, _ = station_sign(stations.at[selected, "station_complex"])
+    return {
+        "points": points.to_dict("records"),
+        "selected": int(selected),
+        "sign": unescape(title.split(" / ")[0]),
+    }
 
 
 def ridership_chart(data, live, period, peak, map_height=800, mode="light"):
