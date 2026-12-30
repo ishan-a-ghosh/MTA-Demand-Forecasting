@@ -299,10 +299,9 @@ with right, st.container(key="station_panel", gap=None):
         graphics(plot, a, peak)
     if live:
         st.html(weather_readings(peak))
-        prefix = "On demand · " if network is None or fresh else ""
         st.html(
-            f'<div class="source">{prefix}<a href="https://open-meteo.com/" target="_blank" '
-            f'rel="noopener noreferrer">Open-Meteo</a> · {timestamp(updated)}</div>'
+            '<div class="source">Weather data from <a href="https://open-meteo.com/" '
+            'target="_blank" rel="noopener noreferrer">Open-Meteo</a></div>'
         )
     else:
         n = a.ridership.count()
@@ -328,6 +327,8 @@ with right, st.container(key="station_panel", gap=None):
         )
     with st.expander('About the model and data'):
         if live:
+            retrieval = "on demand " if network is None or fresh else ""
+            st.caption(f"Weather data retrieved {retrieval}{timestamp(updated)}.")
             st.write('XGBoost estimates hourly entries using station, borough, local calendar, U.S. federal holidays and station-coordinate weather forecasts. Daily forecasts cover the entire network. On-demand weather is cached for 30 minutes. Today includes estimates for elapsed hours. Daylight saving dates can contain 23 or 25 hours.')
             st.write('Training used borough weather through June 2026. These estimates use forecast weather and do not account for service disruptions, special events or new ridership trends. Historical accuracy may differ. Negative estimates are set to zero for display.')
         else:

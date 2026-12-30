@@ -345,7 +345,9 @@ header[data-testid="stHeader"],
 .sym-thermometer { --icon: icon(thermometer); }
 .sym-cloud-rain { --icon: icon(cloud-rain); }
 .sym-wind { --icon: icon(wind); }
-.source { font-size: 12px; line-height: 16px; color: var(--muted); margin-top: 12px; }
+.source { font-size: 12px; font-weight: 400; line-height: 16px; color: var(--muted); margin-top: 12px; }
+.stApp .source a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.stApp .source a:is(:hover, :focus-visible) { color: var(--blue); }
 .stApp .comparison dl { margin: 8px 0 0; padding: 0; font-size: 14px; }
 .comparison dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; line-height: 24px; }
 .comparison dt { font-weight: 400; color: var(--secondary); }
