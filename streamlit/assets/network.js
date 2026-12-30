@@ -1,14 +1,10 @@
-// The theme switch stays entirely in the browser. Only resize and station
-// selection events go back to Streamlit.
+// Theme switching stays in the browser. Only resize, selection and fixed
+// failure codes are sent back to Streamlit.
 const preference = "subway-pulse:theme";
 const system = matchMedia("(prefers-color-scheme: dark)");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const root = document.documentElement;
 let override;
-try {
-  const saved = localStorage.getItem(preference);
-  if (saved === "light" || saved === "dark") override = saved;
-} catch { /* Storage may be disabled inside an embedded preview. */ }
 
 // Streamlit draws the native date picker, dropdowns and canvas data grid.
 // Delegate to its own theme selector so those widgets also pick up the
@@ -35,14 +31,42 @@ function selectNativeTheme(mode, toggle) {
 // Both styles use the same CARTO vector tiles, glyphs and circle sprite.
 // Share in-flight responses and a bounded set of recent viewport resources.
 // Each renderer transfers its own ArrayBuffer to a worker.
+// Limit the entire fetch, including reads of a stalled response body. A bad
+// style or a 4xx other than a transient status must not trigger a retry loop.
+async function resource(url, type) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    let transient = true;
+    let delay = 350 * 2 ** attempt;
+    try {
+      const response = await fetch(url, {signal: controller.signal});
+      if (!response.ok) {
+        const wait = Number(response.headers.get("Retry-After") || 0);
+        transient = [408,425,429,500,502,503,504].includes(response.status) && wait <= 3;
+        delay = Math.max(delay, wait * 1000);
+        throw new Error("Map unavailable");
+      }
+      const data = await response[type]();
+      if (type === "json" && (data?.version !== 8 || !Array.isArray(data.layers) || !data.layers.length || !data.sources)) {
+        transient = false;
+        throw new Error("Missing map layers");
+      }
+      return data;
+    } catch (error) {
+      if (!transient || attempt === 2 || error instanceof SyntaxError) throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+    await new Promise(resolve => setTimeout(resolve, delay));
+  }
+}
+
 const resources = new Map();
 maplibregl.addProtocol("pulse", async ({url}) => {
   const address = url.slice("pulse://".length);
   if (!resources.has(address)) {
-    const request = fetch(address).then(response => {
-      if (!response.ok) throw new Error("CARTO resource unavailable");
-      return response.arrayBuffer();
-    }).catch(error => {
+    const request = resource(address, "arrayBuffer").catch(error => {
       resources.delete(address);
       throw error;
     });
@@ -61,10 +85,7 @@ function carto(mode) {
   if (!styles.has(mode)) {
     const name = mode === "dark" ? "dark-matter" : "positron";
     const url = "https://basemaps.cartocdn.com/gl/" + name + "-gl-style/style.json";
-    styles.set(mode, fetch(url).then(response => {
-      if (!response.ok) throw new Error("CARTO style unavailable");
-      return response.json();
-    }).catch(error => {
+    styles.set(mode, resource(url, "json").catch(error => {
       styles.delete(mode);
       throw error;
     }));
@@ -99,6 +120,10 @@ function mount(stage, initial) {
   surface.className = "pulse-map";
   stage.prepend(surface);
   const mode = () => override || (system.matches ? "dark" : "light");
+  try {
+    const saved = localStorage.getItem(preference);
+    if (saved === "light" || saved === "dark") override = saved;
+  } catch { /* Retain an in-memory override. */ }
   let current = mode() || initial, base;
   root.dataset.pulse = current;
   const map = new maplibregl.Map({
@@ -124,7 +149,7 @@ function mount(stage, initial) {
   tip.hidden = true;
   frame.append(cover, svg, sign, tip);
   let points = [], dots = [], selected, rings, send, report, fitted = false;
-  let alternate, ready = false, disposed = false, warming = false, changing = false;
+  let alternate, alternateFailed = false, ready = false, disposed = false, warming = false, changing = false;
   let revision = 0, painted = -1;
 
   // Markers are a permanent overlay, independent of any GL style lifetime.
@@ -243,7 +268,7 @@ function mount(stage, initial) {
   }
 
   async function prepare() {
-    if (warming || alternate || disposed || !ready) return;
+    if (warming || alternate || alternateFailed || disposed || !ready) return;
     warming = true;
     try {
       const style = await carto(base === "light" ? "dark" : "light");
@@ -254,23 +279,31 @@ function mount(stage, initial) {
         interactive: false, attributionControl: false, trackResize: false,
         fadeDuration: 0, transformRequest: shareTile,
       });
+      alternate.on("error", failedAlternate);
       alternate.on("idle", () => {
         if (map.isMoving() || !alternate.areTilesLoaded()) return;
         painted = revision;
         sync();
       });
-    } catch (error) {
-      console.warn("Unable to prepare alternate basemap", error);
+    } catch {
+      failedAlternate();
     } finally {
       warming = false;
     }
   }
+  function failedAlternate() {
+    if (disposed || alternateFailed) return;
+    alternateFailed = true;
+    if (mode() !== base) mapUnavailable();
+  }
+
   async function sync() {
     const next = mode();
     if (disposed || changing || current === next) return;
     // Keep the dashboard and station overlay usable even if CARTO is offline.
     if (surface.dataset.basemap !== "failed") {
       if (!ready) return;
+      if (alternateFailed) return mapUnavailable();
       if (!alternate) return void prepare();
       if (map.isMoving() || painted !== revision || !map.loaded()) return;
     }
@@ -294,6 +327,8 @@ function mount(stage, initial) {
         paint();
         await Promise.allSettled(cover.getAnimations().map(animation => animation.finished));
       }
+    } catch {
+      paint();
     } finally {
       root.classList.remove("pulse-fade");
       changing = false;
@@ -307,29 +342,22 @@ function mount(stage, initial) {
     }
   }
   const stopTracking = trackViewport(map, surface);
-  function mapUnavailable(error) {
-    if (disposed || ready || surface.dataset.basemap === "failed") return;
+  function mapUnavailable() {
+    if (disposed || surface.dataset.basemap === "failed") return;
     stopTracking();
+    ready = false;
     surface.dataset.basemap = "failed";
-    const notice = document.createElement("div");
-    notice.className = "basemap-notice";
-    notice.setAttribute("role", "status");
-    notice.textContent = "Basemap incomplete. ";
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.textContent = "Retry map";
-    retry.onclick = () => {
-      notice.remove();
+    window.pulseRecovery.notice("tiles", surface, () => {
+      alternate?.remove();
+      alternate = undefined;
+      alternateFailed = false;
+      painted = -1;
       loadBasemap();
-    };
-    notice.append(retry);
-    surface.append(notice);
-    console.warn("Unable to load the subway basemap", error);
+    });
+    if (mode() !== current) sync();
   }
   function onMapError(event) {
-    if (surface.dataset.basemap === "style" && (event.tile || event.sourceId || !map.getStyle()?.layers.length)) {
-      mapUnavailable(event.error);
-    }
+    if (event.tile || event.sourceId || !map.getStyle()?.layers.length) mapUnavailable();
   }
   map.on("error", onMapError);
   map.on("idle", () => {
@@ -337,7 +365,6 @@ function mount(stage, initial) {
     if (!map.getStyle()?.layers.length || !map.areTilesLoaded()) return;
     if (!ready) {
       stopTracking();
-      map.off("error", onMapError);
       surface.dataset.basemap = "ready";
     }
     // At phone widths, expanded credits would start underneath the legend.
@@ -366,6 +393,7 @@ function mount(stage, initial) {
     try { localStorage.setItem(preference, override); } catch { /* In-memory fallback. */ }
     sync();
   }
+  surface.dataset.themeControl = "active";
   document.addEventListener("click", switchMode);
   system.addEventListener("change", sync);
   sync();
@@ -373,6 +401,7 @@ function mount(stage, initial) {
   return {
     update({data, setTriggerValue, setStateValue}) {
       send = setTriggerValue;
+      window.pulseRecovery.attach(codes => send("fault", codes));
       report = setStateValue;
       label();
       // Streamlit can re-run the component when its native widgets adopt
@@ -393,6 +422,7 @@ function mount(stage, initial) {
       resize.disconnect();
       clearTimeout(resizeTimer);
       document.removeEventListener("click", switchMode);
+      window.pulseRecovery.attach(null);
       system.removeEventListener("change", sync);
       alternate?.remove();
       map.remove();
@@ -406,8 +436,20 @@ export default function render(component) {
   if (!stage) return;
   // Streamlit calls cleanup before updating component data as well as on
   // unmount. Retain the map across those updates and release it on removal.
-  stage.pulseMap ??= mount(stage, component.data.initial);
-  stage.pulseMap.update(component);
+  try {
+    if (stage.querySelector(":scope > .pulse-failure")) return;
+    stage.pulseMap ??= mount(stage, component.data.initial);
+    stage.pulseMap.update(component);
+  } catch {
+    stage.pulseMap?.destroy();
+    stage.pulseMap = null;
+    stage.querySelector(".pulse-map")?.remove();
+    if (!stage.querySelector(".pulse-failure")) {
+      window.pulseRecovery.notice("map", stage);
+      component.setTriggerValue("fault", ["map"]);
+    }
+    return;
+  }
   return () => queueMicrotask(() => {
     if (!stage.isConnected) stage.pulseMap?.destroy();
   });

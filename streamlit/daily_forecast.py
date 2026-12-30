@@ -1,12 +1,12 @@
 """Run from any working directory. Publish only complete network forecasts."""
 from datetime import datetime, timedelta
 from time import sleep
+
 import numpy as np
 import pandas as pd
 import requests
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
 from forecast import FIELDS, NY, ROOT, load_model, parse, predict
+from resilience import Context, InvalidData, request_json, run_job
 
 SID = "station_complex_id"
 TS = "transit_timestamp"
@@ -20,19 +20,17 @@ def weather_group(session, group):
     params = dict(**coords, hourly=",".join(FIELDS), timezone=str(NY),
                   timeformat="unixtime", forecast_days=4, temperature_unit="celsius",
                   wind_speed_unit="kmh", precipitation_unit="mm")
-    r = session.get("https://api.open-meteo.com/v1/forecast", params=params,
-                    timeout=(10, 60))
-    r.raise_for_status()
-    data = r.json()
+    data = request_json(session, "https://api.open-meteo.com/v1/forecast", params,
+                        timeout=(6, 30), component="daily_weather")
     if isinstance(data, dict):
         data = [data]
     if len(data) != len(group):
-        raise ValueError("Incomplete Open-Meteo response")
+        raise InvalidData("Incomplete Open-Meteo response")
     for i, (station, response) in enumerate(zip(group.itertuples(), data)):
         if (response.get("location_id", i) != i or
-                abs(response["latitude"] - station.latitude) > .25 or
-                abs(response["longitude"] - station.longitude) > .25):
-            raise ValueError(f"Weather location mismatch at {station.station_complex_id}")
+                not abs(response["latitude"] - station.latitude) <= .25 or
+                not abs(response["longitude"] - station.longitude) <= .25):
+            raise InvalidData("Weather location mismatch")
     return data
 
 
@@ -42,30 +40,30 @@ def validate(frame, stations, days):
     expected = pd.MultiIndex.from_product([stations[SID], hours], names=[SID, TS])
     actual = pd.MultiIndex.from_frame(frame[[SID, TS]])
     if not actual.is_unique or len(actual) != len(expected) or len(expected.difference(actual)):
-        raise ValueError("Missing, duplicate or unexpected station-hours")
+        raise InvalidData("Missing, duplicate or unexpected station-hours")
     if not np.isfinite(frame[FIELDS + ["prediction", "forecast"]]).all().all():
-        raise ValueError("Nonfinite model inputs or predictions")
+        raise InvalidData("Nonfinite model inputs or predictions")
 
 
 def main():
     stations = pd.read_parquet(ROOT / "stations.parquet")
     if len(stations) != 426 or not stations[SID].is_unique or stations.isna().any().any():
-        raise ValueError("Check station inventory before publishing")
+        raise InvalidData("Check station inventory before publishing")
     today = datetime.now(NY).date()
     days = [today + timedelta(days=i) for i in range(3)]
-    artifacts = load_model()
+    artifacts = run_job("model", load_model, context=Context(day=today, mode="daily"))
     frames = []
     with requests.Session() as session:
-        retries = Retry(total=4, backoff_factor=2, status_forcelist=[429,500,502,503,504])
-        session.mount("https://", HTTPAdapter(max_retries=retries))
         for start in range(0, len(stations), BATCH):
             group = stations.iloc[start:start+BATCH]
-            responses = weather_group(session, group)
+            responses = run_job("daily_weather", weather_group, session, group, context=Context(day=today, mode="daily"))
             retrieved = datetime.now(NY)
             for station, data in zip(group.itertuples(), responses):
                 for day in days:
-                    w = parse(data, day)
-                    a, holiday = predict(w, station.station_complex_id, station.borough, artifacts)
+                    context = Context(int(station.station_complex_id), day, mode="daily")
+                    w = run_job("daily_weather", parse, data, day, context=context)
+                    a, holiday = run_job("daily_prediction", predict, w, station.station_complex_id,
+                                         station.borough, artifacts, context=context)
                     a["holiday_name"] = holiday or ""
                     a["retrieved_at"] = retrieved
                     frames.append(a)
@@ -77,7 +75,7 @@ def main():
         result.to_parquet(tmp, index=False, compression="zstd")
         validate(pd.read_parquet(tmp), stations, days)
         if datetime.now(NY).date() != today:
-            raise RuntimeError("Date changed during run. Rerun for the new day.")
+            raise InvalidData("Date changed during run. Rerun for the new day.")
         tmp.replace(OUTPUT)
     finally:
         tmp.unlink(missing_ok=True)
@@ -85,4 +83,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    run_job("daily", main)

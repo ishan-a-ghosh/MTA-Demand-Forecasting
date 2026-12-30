@@ -1,17 +1,17 @@
 import os
-import requests
+import sys
+from pathlib import Path
+
 import pandas as pd
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
+import requests
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-load_dotenv()
+# Share the dashboard's failure policy without importing Streamlit.
+sys.path.insert(0, str(Path(__file__).resolve().parent / "streamlit"))
+from resilience import InvalidData, request_json, retry_read, run_job
 
-engine = create_engine(
-    os.environ["DATABASE_URL"],
-    pool_pre_ping=True
-)
+engine = None
 
 TEST_MODE = False
 
@@ -19,14 +19,6 @@ url_20_24 = "https://data.ny.gov/resource/wujg-7c2s.json"
 url_25 = "https://data.ny.gov/resource/5wq4-mkjj.json"
 
 session = requests.Session()
-
-retry = Retry(
-    total=10,
-    backoff_factor=2,
-    status_forcelist=[429, 500, 502, 503, 504]
-)
-
-session.mount("https://", HTTPAdapter(max_retries=retry))
 
 sources = [
     (url_20_24, "2023-01-01", "2025-01-01"),
@@ -94,14 +86,9 @@ def extract(url, params):
         params["$limit"] = limit
         params["$offset"] = offset
 
-        response = session.get(
-            url,
-            params=params,
-            timeout=120
-        )
-
-        response.raise_for_status()
-        data = response.json()
+        data = request_json(session, url, params, timeout=(8, 60), component="ridership_source")
+        if not isinstance(data, list) or any(not isinstance(row, dict) for row in data):
+            raise InvalidData("Invalid station records")
 
         if not data:
             break
@@ -179,11 +166,8 @@ def create_station_lookup():
                 flush=True
             )
 
-            batches = []
-
             # Extract station metadata
-            for df in extract(url, params):
-                batches.append(df)
+            batches = list(extract(url, params))
 
             if batches:
 
@@ -429,10 +413,15 @@ def run_etl():
     print("ETL pipeline complete")
 
 
-# Execute pipeline
-if __name__ == "__main__":
-
+def main():
+    global engine
     try:
+        load_dotenv()
+        url = os.environ["DATABASE_URL"]
+        options = {"connect_timeout": 8} if url.startswith("postgresql") else {}
+        engine = create_engine(url, pool_pre_ping=True, hide_parameters=True, connect_args=options)
+        # Only the initial connection is retried. Never replay a partially committed batch.
+        retry_read(engine.connect, "database").close()
         create_tables()
         create_station_lookup()
         run_etl()
@@ -443,5 +432,10 @@ if __name__ == "__main__":
         stations.to_parquet("stations.parquet", index=False)
         print("Station data saved to stations.parquet")
     finally:
-        engine.dispose()
+        if engine is not None:
+            engine.dispose()
         session.close()
+
+
+if __name__ == "__main__":
+    run_job("database", main)

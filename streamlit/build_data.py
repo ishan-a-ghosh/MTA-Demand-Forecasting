@@ -1,10 +1,13 @@
 """Offline rebuild from original project and trusted checkpoints."""
-from pathlib import Path
 import sys
-import pandas as pd
+from pathlib import Path
+
 import joblib
-import xgboost as xgb
 import numpy as np
+import pandas as pd
+import xgboost as xgb
+from resilience import run_job
+
 
 def build(source, weights):
     sid='station_complex_id'
@@ -36,4 +39,4 @@ def build(source, weights):
     stations.to_parquet(out/'stations.parquet',index=False)
 
 if __name__=='__main__':
-    build(Path(sys.argv[1]),Path(sys.argv[2]))
+    run_job("history_build", lambda: build(Path(sys.argv[1]), Path(sys.argv[2])))

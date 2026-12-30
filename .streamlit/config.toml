@@ -16,3 +16,8 @@ borderColor="#383838"
 
 [client]
 toolbarMode="viewer"
+showErrorDetails="none"
+showErrorLinks="false"
+
+[server]
+enableAgentApi=false

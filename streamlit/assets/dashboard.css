@@ -495,3 +495,57 @@ header[data-testid="stHeader"],
   .stApp h1.brand { font-size: 15px; }
   .brand::before { width: 24px; }
 }
+
+/* Service notices share the station panel's type and spacing. */
+:root { --caution: #855309; --blocked: #a32d29; }
+:root[data-pulse="dark"] { --caution: #e0b66d; --blocked: #f28d88; }
+.service-note, .basemap-notice, .pulse-failure {
+  font: 400 14px/20px var(--ui); color: var(--secondary); overflow-wrap: anywhere;
+}
+.service-note { margin: 12px 0; }
+.service-note.warn, .pulse-map .basemap-notice { color: var(--caution); }
+.service-note.block, .pulse-failure { color: var(--blocked); }
+.service-note:is(.block,.warn) { border-left: 2px solid; padding-left: 12px; }
+.stApp [class*="st-key-recovery_"] {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px;
+}
+.stApp [class*="st-key-recovery_"] > :has(.service-note) { min-width: min(160px,100%); flex: 1 1 160px; }
+.stApp [class*="st-key-recovery_"] button, .pulse-failure button, .pulse-map .basemap-notice button {
+  color: var(--blue); background: none; padding: 4px; min-height: 40px; border: none;
+  font: 500 14px/20px var(--ui); text-decoration: underline; text-underline-offset: 3px;
+  cursor: pointer;
+}
+.stApp [class*="st-key-recovery_"] button:hover, .pulse-failure button:hover,
+.pulse-map .basemap-notice button:hover { background: var(--surface); }
+.stApp .st-key-interruption { margin: 32px auto; padding: 0 16px; max-width: 480px; }
+.stApp .st-key-map_stage > :has(.st-key-recovery_map) {
+  position: absolute; inset: 0; display: grid; place-items: center; padding: 20px;
+}
+.stApp .st-key-graphics > :has(.st-key-recovery_map) {
+  max-width: 360px; margin: auto; padding: 16px; pointer-events: auto;
+}
+.pulse-map .basemap-notice { bottom: 112px; padding-inline: 12px; font-size: 13px; }
+.pulse-failure { padding: 12px 16px; background: var(--panel); pointer-events: auto; }
+.pulse-failure button { margin-left: 8px; }
+.pulse-map > .pulse-failure { position: absolute; inset: 40% 16px auto; width: fit-content; margin: auto; }
+body > .pulse-failure { position: fixed; bottom: 16px; left: 16px; right: 16px; margin: auto; z-index: 99999; max-width: 460px; }
+.stApp .st-key-station_footer .station-csv {
+  display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--blue);
+  font: 500 14px/20px var(--ui); width: 100%; border-color: var(--blue); cursor: pointer;
+}
+.station-csv::before { content: ""; width: 16px; height: 16px; mask: icon(download) center / contain no-repeat; background: currentColor; }
+.stApp .st-key-station_footer button:disabled { color: var(--muted); border-color: var(--divider); cursor: default; }
+@media (max-width: 376px) {
+  .station-csv::before { display: none; }
+  .stApp .st-key-station_footer .station-csv { font-size: 13px; }
+}
+.empty-chart {
+  display: grid; place-items: center; height: clamp(180px,25vh,300px); color: var(--muted);
+}
+.st-key-station_chart .pulse-failure, .st-key-station_footer .pulse-failure {
+  display: flex; align-items: center; justify-content: space-between; margin: 12px 0;
+  padding: 0 0 0 12px; border-left: 2px solid; background: transparent;
+}
+.st-key-station_footer:has(.pulse-failure) { flex-wrap: wrap; }
+.st-key-station_footer > .pulse-failure { flex-basis: 100%; margin: 0; }
+.st-key-map_stage > .pulse-failure { position: absolute; inset: 40% 12px auto; margin: auto; width: fit-content; }

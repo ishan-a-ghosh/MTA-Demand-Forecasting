@@ -62,6 +62,7 @@
     if (ended) return;
     ended = true;
     observer.disconnect();
+    document.removeEventListener("pulse-interrupted", interrupted);
     clearTimeout(show);
     clearTimeout(mapDeadline);
     clearTimeout(deadline);
@@ -89,13 +90,14 @@
     [4, ".st-key-masthead .brand"],                  // Python imports finished
     [16, ".station-title"],                          // Stations and network snapshot resolved
     [14, ".readings"],                               // Selected station forecast computed
-    [5, ".st-key-station_footer [data-testid=stDownloadButton]"],
+    [5, ".st-key-station_footer :is(.station-csv,[data-testid=stDownloadButton])"],
     [12, ".st-key-station_chart .barlayer .point path"],
     [8, ".pulse-stops .ring[cx]"],
   ];
   function inspect() {
     const map = document.querySelector(".pulse-map");
     if (map?.dataset.basemap === "failed" || document.querySelector(
+      '.service-note.block,.pulse-failure,.empty-chart,' +
       '[data-testid="stException"], [data-testid="stAlert"], [data-testid="stError"]'
     )) return finish(false);
     const completed = milestones.reduce((n, [points, selector]) =>
@@ -117,6 +119,8 @@
   const observer = new MutationObserver(inspect);
   observer.observe(document.body, {childList: true, subtree: true, attributeFilter: ["data-basemap", "data-tiles"]});
   // A network timeout, disconnected session or missing script must never trap the user.
+  const interrupted = () => finish(false);
+  document.addEventListener("pulse-interrupted", interrupted);
   const deadline = setTimeout(() => finish(false), 45000);
   inspect();
 })();

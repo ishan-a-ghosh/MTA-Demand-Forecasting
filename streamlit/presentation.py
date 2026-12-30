@@ -5,7 +5,10 @@ import re
 from base64 import b64encode
 from bisect import bisect_right
 from html import escape, unescape
+from math import isfinite
 from pathlib import Path
+
+from resilience import report
 
 ASSETS = Path(__file__).parent / "assets"
 FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif'
@@ -89,11 +92,16 @@ ROUTE_LIST = re.compile(r" \(([A-Z0-9]+(?:,[A-Z0-9]+)*)\)")
 
 def arrival():
     """Only static, repository-owned assets belong in this trusted script."""
-    script = (ASSETS / "arrival.js").read_text(encoding="utf-8")
-    scene = (ASSETS / "r160.svg").read_text(encoding="utf-8")
+    guard = (ASSETS / "recovery.js").read_text(encoding="utf-8")
+    try:
+        script = (ASSETS / "arrival.js").read_text(encoding="utf-8")
+        scene = (ASSETS / "r160.svg").read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as error:
+        report("arrival", error)
+        return "<script>" + guard + "</script>"
     # Encode the XML as a JS string literal, separate from the surrounding HTML.
     literal = json.dumps(scene).replace("<", r"\u003c")
-    return "<script>" + script.replace("__R160__", literal) + "</script>"
+    return "<script>" + guard + "\n" + script.replace("__R160__", literal) + "</script>"
 
 
 def stylesheet(initial="light"):
@@ -113,7 +121,12 @@ def stylesheet(initial="light"):
     )
     # Embed the roundel and the monochrome icon masks in the stylesheet.
     for name in ("pulse", "moon", "sun", "cloud-rain", "thermometer", "wind", "download"):
-        svg = (ASSETS / f"{name}.svg").read_text(encoding="utf-8")
+        try:
+            svg = (ASSETS / f"{name}.svg").read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as error:
+            report("icons", error)
+            css = css.replace(f"icon({name})", "none")
+            continue
         svg = svg.replace('stroke-width="2"', 'stroke-width="1.5"')
         data = b64encode(svg.encode()).decode()
         css = css.replace(f"icon({name})", f'url("data:image/svg+xml;base64,{data}")')
@@ -151,33 +164,66 @@ def clock_hour(hour):
 
 
 def timestamp(value):
-    return value.strftime("%b %d, %I:%M %p %Z").replace(", 0", ", ")
+    return value.strftime("%b %d, %I:%M %p %Z").replace(", 0", ", ").replace(" ", "\u00a0")
+
+
+def number(value, precision=0, unit=""):
+    if value is None or not isfinite(value):
+        return "—"
+    return f"{value:,.{precision}f}{unit}"
 
 
 def statistics(total, peak):
+    hour = clock_hour(peak.transit_timestamp.hour) if peak is not None else "—"
     return (
         '<dl class="readings">'
-        f'<div class="daily"><dt>Predicted daily riders</dt><dd>{total:,.0f}</dd></div>'
-        f"<div><dt>Peak hour</dt><dd>{clock_hour(peak.transit_timestamp.hour)}</dd></div>"
-        f"<div><dt>Peak riders</dt><dd>{peak.forecast:,.0f}</dd></div></dl>"
+        f'<div class="daily"><dt>Predicted daily riders</dt><dd>{number(total)}</dd></div>'
+        f"<div><dt>Peak hour</dt><dd>{hour}</dd></div>"
+        f"<div><dt>Peak riders</dt><dd>{number(getattr(peak, 'forecast', None))}</dd></div></dl>"
     )
 
 
 def weather_readings(peak):
+    readings = (
+        ("Temperature", "thermometer", "temperature_2m", 1, " °C"),
+        ("Precipitation", "cloud-rain", "precipitation", 1, " mm"),
+        ("Wind speed", "wind", "wind_speed_10m", 0, " km/h"),
+    )
+    items = "".join(
+        f'<span title="{label}">{icon(symbol)}{number(getattr(peak, field, None), digits, unit)}</span>'
+        for label, symbol, field, digits, unit in readings
+    )
+    return f'<div class="weather">{items}</div>'
+
+
+def comparison(data):
+    observed = data.ridership if data is not None else None
+    count = observed.count() if observed is not None else 0
+    total = observed.sum(min_count=1) if count else None
+    error = (data.forecast - observed).abs().mean() if count else None
+    suffix = " (partial)" if count and count < len(data) else ""
     return (
-        '<div class="weather">'
-        f'<span title="Temperature">{icon("thermometer")}{peak.temperature_2m:.1f} °C</span>'
-        f'<span title="Precipitation">{icon("cloud-rain")}{peak.precipitation:.1f} mm</span>'
-        f'<span title="Wind speed">{icon("wind")}{peak.wind_speed_10m:.0f} km/h</span></div>'
+        '<div class="comparison"><h3>Forecast accuracy</h3><dl>'
+        f'<div><dt>Observed riders{suffix}</dt><dd>{number(total)}</dd></div>'
+        f'<div><dt>Mean absolute error</dt><dd>{number(error, 1, " riders/hour")}</dd></div></dl></div>'
     )
 
 
-def network_summary(amounts, period):
+def csv_button(records, station_name, station_id, day):
+    # A station day is small. Send the validated file with the button so there
+    # is no expiring media URL and no HTTP error body can be downloaded as CSV.
+    csv = records.assign(station=station_name).to_csv(index=False)
+    payload = b64encode(csv.encode()).decode("ascii")
+    name = f"station-{int(station_id)}-{day.isoformat()}.csv"
+    return (f'<button class="station-csv" type="button" data-csv="{payload}" '
+            f'data-file="{name}">Download CSV</button>')
+
+
+def network_summary(amounts, period, live=True):
     if amounts is None:
-        return (
-            '<div class="network-summary unavailable"><b>No network forecast for this date.</b>'
-            "Select a station for an on-demand forecast.</div>"
-        )
+        label = "Network forecast unavailable" if live else "Predicted riders"
+        return f'<div class="network-summary unavailable"><strong>—</strong>{label}</div>'
+    total = number(amounts.sum(min_count=len(amounts))) if len(amounts) else "—"
     hourly = period != "All day"
     scope = f" at {clock_hour(int(period[:2]))}" if hourly else ""
     breaks = HOURLY_BREAKS if hourly else DAILY_BREAKS
@@ -189,23 +235,23 @@ def network_summary(amounts, period):
         title = f"{value:,}–{breaks[i] - 1:,}" if i < len(breaks) else f"{value:,} or more"
         scale.append(f'<span style="--swatch:var(--demand-{i})" title="{title}">{label}</span>')
     return (
-        f'<div class="network-summary"><strong>{amounts.sum():,.0f}</strong>'
+        f'<div class="network-summary"><strong>{total}</strong>'
         f"<span>Predicted riders{scope}</span></div>"
         f'<div class="map-legend"><b>Riders per station</b><div>{"".join(scale)}</div></div>'
     )
 
 
-def network_map(stations, amounts, selected, period):
+def network_map(stations, amounts, selected, period, live=True):
     """Send geometry and demand bands once for both basemaps."""
     points = stations[["station_complex", "borough", "latitude", "longitude"]].reset_index()
     breaks = HOURLY_BREAKS if period != "All day" else DAILY_BREAKS
     if amounts is None:
-        points["label"] = "Select for forecast"
+        points["label"] = "Select for forecast" if live else "— predicted riders"
         points["band"] = -1
     else:
-        values = amounts.reindex(stations.index).round().astype(int)
-        points["label"] = [f"{v:,} predicted riders" for v in values]
-        points["band"] = [bisect_right(breaks, v) for v in values]
+        values = amounts.reindex(stations.index).round()
+        points["label"] = [f"{number(v)} predicted riders" for v in values]
+        points["band"] = [bisect_right(breaks, v) if isfinite(v) else -1 for v in values]
 
     title, _ = station_sign(stations.at[selected, "station_complex"])
     return {
@@ -224,16 +270,17 @@ def ridership_chart(data, live, period, peak, map_height=800, mode="light"):
     stamps = data.transit_timestamp
     labels = [clock_hour(t.hour) for t in stamps]
     times = [f"{hour} {t.tzname()}" if live else hour for hour, t in zip(labels, stamps)]
-    peak_pos = data.index.get_loc(peak.name)
-    peak_x = x[peak_pos]
-    top = max(1, peak.forecast)
+    peak_pos = data.index.get_loc(peak.name) if peak is not None else None
+    peak_x = x[peak_pos] if peak is not None else None
+    top = max(1, data.forecast.max())
     if not live and data.ridership.notna().any():
         top = max(top, data.ridership.max())
 
     fig = go.Figure()
     if live:
-        info = list(zip(times, data.temperature_2m, data.precipitation))
-        hover = "%{customdata[0]} · %{y:,.0f} riders<br>%{customdata[1]:.1f} °C · %{customdata[2]:.1f} mm<extra></extra>"
+        info = [(t, number(temp, 1, " °C"), number(rain, 1, " mm"))
+                for t, temp, rain in zip(times, data.temperature_2m, data.precipitation)]
+        hover = "%{customdata[0]} · %{y:,.0f} riders<br>%{customdata[1]} · %{customdata[2]}<extra></extra>"
     else:
         info = times
         hover = "%{customdata}<br>Predicted · %{y:,.0f}<extra></extra>"
@@ -272,17 +319,18 @@ def ridership_chart(data, live, period, peak, map_height=800, mode="light"):
             layer="below",
         )
     # Position relative to the plot ceiling so nearby observations never obscure the label.
-    fig.add_annotation(
-        x=peak_x,
-        y=top * 1.04,
-        yanchor="bottom",
-        showarrow=False,
-        text=f"<b>{times[peak_pos] if len(data) == 25 else labels[peak_pos]}</b>",
-        xanchor="left" if peak_x < 3 else "right" if peak_x > 20 else "center",
-        font={"size": 12, "color": palette["peak"]},
-        bgcolor=palette["canvas"],
-        borderpad=1,
-    )
+    if peak is not None:
+        fig.add_annotation(
+            x=peak_x,
+            y=top * 1.04,
+            yanchor="bottom",
+            showarrow=False,
+            text=f"<b>{times[peak_pos] if len(data) == 25 else labels[peak_pos]}</b>",
+            xanchor="left" if peak_x < 3 else "right" if peak_x > 20 else "center",
+            font={"size": 12, "color": palette["peak"]},
+            bgcolor=palette["canvas"],
+            borderpad=1,
+        )
     ticks = [i for i, t in enumerate(stamps) if t.hour % 6 == 0]
     fig.update_layout(
         height=min(300, max(180, round(map_height * 0.25))) + (0 if live else 24),

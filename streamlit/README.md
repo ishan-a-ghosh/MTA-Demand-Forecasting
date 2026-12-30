@@ -1,12 +1,12 @@
 # Subway Pulse
 
-Unzip the archive, open a terminal in the SubwayPulse folder and run with Python 3.12.
+Run from the project root with Python 3.12 so Streamlit loads the production privacy settings in `.streamlit/config.toml`. See [Error handling and recovery](ERROR_HANDLING.md) for the audit, fallback rules and tests.
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m streamlit run app.py
+python -m pip install -r streamlit/requirements.txt
+python -m streamlit run streamlit/app.py
 ```
 
 Open http://localhost:8501 if it does not open automatically. The CARTO street layer needs internet access and the map uses WebGL. The searchable station selector works independently.
@@ -26,7 +26,7 @@ Use the original project folder containing stations, weather, calendar and rider
 
 ```sh
 python -m pip install scikit-learn==1.7.2 joblib xgboost==3.5.0
-python build_data.py /path/to/MTA-Demand-Prediction /path/to/xgboost_checkpoints
+python streamlit/build_data.py /path/to/MTA-Demand-Prediction /path/to/xgboost_checkpoints
 ```
 
 Rebuilding replaces the two app data files. Restart Streamlit afterward. To deploy, put the SubwayPulse folder contents at your repository root, including .streamlit/config.toml, and select app.py as the Streamlit entry point. Keep the original .env and training artifacts private.
