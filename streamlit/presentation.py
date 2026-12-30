@@ -11,14 +11,70 @@ import plotly.graph_objects as go
 import pydeck as pdk
 
 ASSETS = Path(__file__).parent / "assets"
-BLUE = "#0039A6"
-INK = "#171B21"
 FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif'
 # Fixed breaks keep the same shade comparable across dates and map hours.
 # Most stations have far fewer riders than the busiest transfer complexes.
 DAILY_BREAKS = (2500, 5000, 10000, 20000, 40000)
 HOURLY_BREAKS = (25, 100, 250, 500, 1000)
-DEMAND_COLORS = ("#94C5F7", "#60A3EC", "#3983DE", "#175CCA", BLUE, "#001D59")
+# One palette per mode for the page, map, legend and Plotly. The route
+# bullets below are service identifiers and never switch palettes.
+THEMES = {
+    "light": {
+        "canvas": "#FFFFFF",
+        "panel": "#FFFFFF",
+        "surface": "#F3F4F5",
+        "ink": "#171B21",
+        "secondary": "#424952",
+        "muted": "#5C646E",
+        "blue": "#0039A6",
+        "gray": "#A7A9AC",
+        "control": "#828993",
+        "rule": "#DDE0E4",
+        "divider": "#CDD2D8",
+        "outline": "#CCD1D6",
+        "hour": "rgba(23,27,33,0.08)",
+        "bar": "#6396DC",
+        "peak": "#0039A6",
+        "axis": "#535B65",
+        "grid": "#E1E4E8",
+        "station": "#225EBC",
+        "rim": "#FFFFFF",
+        "sign": "#171B21",
+        "letter": "#FFFFFF",
+        "demand": ("#94C5F7", "#60A3EC", "#3983DE", "#175CCA", "#0039A6", "#001D59"),
+    },
+    "dark": {
+        "canvas": "#171717",
+        "panel": "#202020",
+        "surface": "#292929",
+        "ink": "#EDEDED",
+        "secondary": "#C6C6C6",
+        "muted": "#ABABAB",
+        "blue": "#669EFF",
+        "gray": "#808080",
+        "control": "#828282",
+        "rule": "#383838",
+        "divider": "#494949",
+        "outline": "#4A4A4A",
+        "hour": "rgba(237,237,237,0.10)",
+        "bar": "#487DD1",
+        "peak": "#AED5FF",
+        "axis": "#B8B8B8",
+        "grid": "#383838",
+        "station": "#669EFF",
+        "rim": "#161616",
+        "sign": "#EDEDED",
+        "letter": "#171717",
+        "demand": ("#3769B4", "#427FDB", "#5898F4", "#7AB4FF", "#A6D2FF", "#D5EBFF"),
+    },
+}
+BLUE = THEMES["light"]["blue"]
+DEMAND_COLORS = THEMES["light"]["demand"]
+
+
+def rgb(color):
+    return list(bytes.fromhex(color[1:]))
+
 
 ROUTE_COLORS = {
     line: color
@@ -40,10 +96,23 @@ ROUTE_COLORS = {
 ROUTE_LIST = re.compile(r" \(([A-Z0-9]+(?:,[A-Z0-9]+)*)\)")
 
 
-def stylesheet():
+def stylesheet(initial="light"):
     css = (ASSETS / "dashboard.css").read_text(encoding="utf-8")
+
+    # The first render already has the browser's scheme, even before the
+    # theme button mounts. Subsequent changes use the data attribute.
+    def variables(mode):
+        tokens = "".join(f"--{key}:{value};" for key, value in THEMES[mode].items() if key != "demand")
+        action = "sun" if mode == "dark" else "moon"
+        return tokens + f"--theme-icon:icon({action});"
+
+    css = (
+        "".join(f':root[data-pulse="{mode}"]{{color-scheme:{mode};{variables(mode)}}}' for mode in THEMES)
+        + f":root:not([data-pulse]){{color-scheme:{initial};{variables(initial)}}}"
+        + css
+    )
     # Embed the roundel and the monochrome icon masks in the stylesheet.
-    for name in ("pulse", "cloud-rain", "thermometer", "wind", "download"):
+    for name in ("pulse", "moon", "sun", "cloud-rain", "thermometer", "wind", "download"):
         svg = (ASSETS / f"{name}.svg").read_text(encoding="utf-8")
         svg = svg.replace('stroke-width="2"', 'stroke-width="1.5"')
         data = b64encode(svg.encode()).decode()
@@ -103,7 +172,8 @@ def weather_readings(peak):
     )
 
 
-def network_summary(amounts, count, period):
+def network_summary(amounts, count, period, mode="light"):
+    colors = THEMES[mode]["demand"]
     if amounts is None:
         return (
             f'<div class="network-summary unavailable"><b>{count} stations</b>'
@@ -113,7 +183,7 @@ def network_summary(amounts, count, period):
     scope = f" at {clock_hour(int(period[:2]))}" if hourly else ""
     breaks = HOURLY_BREAKS if hourly else DAILY_BREAKS
     scale = []
-    for i, (value, color) in enumerate(zip((0, *breaks), DEMAND_COLORS)):
+    for i, (value, color) in enumerate(zip((0, *breaks), colors)):
         label = f"{value / 1000:g}k" if value >= 1000 else str(value)
         if i == len(breaks):
             label += "+"
@@ -144,18 +214,20 @@ def map_view(points, width, height):
     )
 
 
-def network_map(stations, amounts, selected, period, size):
+def network_map(stations, amounts, selected, period, size, mode="light"):
+    palette = THEMES[mode]
+    ramp = [rgb(color) for color in palette["demand"]]
     width, height = size
     points = stations[["station_complex", "borough", "latitude", "longitude"]].reset_index()
     breaks = HOURLY_BREAKS if period != "All day" else DAILY_BREAKS
     if amounts is None:
         points["label"] = "Select for forecast"
-        points["shade"] = [[34, 94, 188]] * len(points)
+        points["shade"] = [rgb(palette["station"])] * len(points)
     else:
         # Align by station ID, even when the hourly data are in a different order.
         values = amounts.reindex(stations.index).round().astype(int)
         points["label"] = [f"{v:,} predicted riders" for v in values]
-        points["shade"] = [list(bytes.fromhex(DEMAND_COLORS[bisect_right(breaks, v)][1:])) for v in values]
+        points["shade"] = [ramp[bisect_right(breaks, v)] for v in values]
     p = points[points.station_complex_id == selected].copy()
     pos = ["longitude", "latitude"]
     px = pdk.types.String("pixels")
@@ -171,9 +243,9 @@ def network_map(stations, amounts, selected, period, size):
         get_fill_color="shade",
         pickable=True,
         auto_highlight=True,
-        highlight_color=[23, 27, 33, 215],
+        highlight_color=[*rgb(palette["ink"]), 215],
         stroked=True,
-        get_line_color=[255, 255, 255],
+        get_line_color=rgb(palette["rim"]),
         get_line_width=1,
         line_width_units=px,
     )
@@ -187,12 +259,12 @@ def network_map(stations, amounts, selected, period, size):
             radius_units=px,
             get_fill_color=color,
             stroked=True,
-            get_line_color=[255, 255, 255],
+            get_line_color=rgb(palette["rim"]),
             get_line_width=2,
             line_width_units=px,
             pickable=False,
         )
-        for radius, color in ((11, [23, 27, 33]), (7, "shade"))
+        for radius, color in ((11, rgb(palette["sign"])), (7, "shade"))
     ]
     # Keep the sign on the side with the most room. The sidebar has the full
     # transfer name and line list, so the map can use the first entrance name.
@@ -218,9 +290,9 @@ def network_map(stations, amounts, selected, period, size):
         get_size=12 if compact else 13,
         font_family=pdk.types.String("Arial"),
         font_weight=600,
-        get_color=[255, 255, 255],
+        get_color=rgb(palette["letter"]),
         background=True,
-        get_background_color=[23, 27, 33],
+        get_background_color=rgb(palette["sign"]),
         background_padding=[8, 5],
         pickable=False,
         character_set=pdk.types.String("auto"),
@@ -230,15 +302,15 @@ def network_map(stations, amounts, selected, period, size):
         layers.append(sign)
     return pdk.Deck(
         layers=layers,
-        map_style="light",
+        map_style=mode,
         map_provider="carto",
         initial_view_state=view,
         tooltip={
             "text": "{station_complex}\n{borough} · {label}",
             "style": {
                 "fontFamily": FONT,
-                "backgroundColor": INK,
-                "color": "#fff",
+                "backgroundColor": palette["sign"],
+                "color": palette["letter"],
                 "fontSize": "13px",
                 "padding": "8px 12px",
                 "borderRadius": "2px",
@@ -247,7 +319,8 @@ def network_map(stations, amounts, selected, period, size):
     )
 
 
-def ridership_chart(data, live, period, peak, map_height=800):
+def ridership_chart(data, live, period, peak, map_height=800, mode="light"):
+    palette = THEMES[mode]
     # Use elapsed slots rather than wall-clock time for 23- and 25-hour days.
     x = list(range(len(data))) if live else data.hour.tolist()
     stamps = data.transit_timestamp
@@ -271,7 +344,10 @@ def ridership_chart(data, live, period, peak, map_height=800):
         y=data.forecast,
         name="Predicted",
         width=0.74,
-        marker={"color": [BLUE if slot == peak_x else "#6396DC" for slot in x], "line_width": 0},
+        marker={
+            "color": [palette["peak"] if slot == peak_x else palette["bar"] for slot in x],
+            "line_width": 0,
+        },
         customdata=info,
         hovertemplate=hover,
     )
@@ -281,8 +357,8 @@ def ridership_chart(data, live, period, peak, map_height=800):
             y=data.ridership,
             name="Observed",
             mode="lines+markers",
-            marker={"size": 4, "color": INK},
-            line={"color": INK, "width": 1.6},
+            marker={"size": 4, "color": palette["ink"]},
+            line={"color": palette["ink"], "width": 1.6},
             connectgaps=False,
             customdata=times,
             hovertemplate="%{customdata}<br>Observed · %{y:,.0f}<extra></extra>",
@@ -293,8 +369,8 @@ def ridership_chart(data, live, period, peak, map_height=800):
             x0=slot - 0.5,
             x1=slot + 0.5,
             line_width=1,
-            line_color=INK,
-            fillcolor="rgba(23,27,33,0.08)",
+            line_color=palette["ink"],
+            fillcolor=palette["hour"],
             layer="below",
         )
     # Position relative to the plot ceiling so nearby observations never obscure the label.
@@ -305,19 +381,25 @@ def ridership_chart(data, live, period, peak, map_height=800):
         showarrow=False,
         text=f"<b>{times[peak_pos] if len(data) == 25 else labels[peak_pos]}</b>",
         xanchor="left" if peak_x < 3 else "right" if peak_x > 20 else "center",
-        font={"size": 12, "color": BLUE},
-        bgcolor="white",
+        font={"size": 12, "color": palette["peak"]},
+        bgcolor=palette["canvas"],
         borderpad=1,
     )
     ticks = [i for i, t in enumerate(stamps) if t.hour % 6 == 0]
     fig.update_layout(
         height=min(300, max(180, round(map_height * 0.25))) + (0 if live else 24),
         margin={"t": 4, "l": 0, "r": 4, "b": 0},
-        font={"family": FONT, "size": 12, "color": "#535B65"},
-        hoverlabel={"font_family": FONT, "bgcolor": "white"},
+        font={"family": FONT, "size": 12, "color": palette["axis"]},
+        hoverlabel={
+            "font_family": FONT,
+            "bgcolor": palette["panel"],
+            "font_color": palette["ink"],
+            "bordercolor": palette["control"],
+        },
+        uirevision=f"{stamps.iloc[0]}-{data.station_complex_id.iloc[0] if 'station_complex_id' in data else ''}",
         hovermode="x",
-        paper_bgcolor="white",
-        plot_bgcolor="white",
+        paper_bgcolor=palette["canvas"],
+        plot_bgcolor=palette["canvas"],
         showlegend=not live,
         legend={"orientation": "h", "x": 0, "y": -0.21, "yanchor": "top", "font_size": 12},
         xaxis={
@@ -335,8 +417,8 @@ def ridership_chart(data, live, period, peak, map_height=800):
         },
         yaxis={
             "range": [0, top * 1.21],
-            "gridcolor": "#E1E4E8",
-            "zerolinecolor": "#A7A9AC",
+            "gridcolor": palette["grid"],
+            "zerolinecolor": palette["gray"],
             "tickformat": ",.0f",
             "ticklabelstandoff": 4,
             "nticks": 5,

@@ -1,14 +1,6 @@
 :root {
-  --ink: #171B21;
-  --secondary: #424952;
-  --muted: #5C646E;
-  --blue: #0039A6;
-  --surface: #F3F4F5;
-  --gray: #A7A9AC;
-  --control: #828993;
-  --rule: #DDE0E4;
   --ui: "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --feedback: 140ms cubic-bezier(.22,1,.36,1);
+  --feedback: 150ms cubic-bezier(.22,1,.36,1);
   --header: 64px;
   --workspace: calc(100dvh - var(--header));
   --gutter: 24px;
@@ -19,9 +11,12 @@
   font-family: var(--ui);
   font-variant-numeric: tabular-nums;
 }
-.stApp { background: white; color: var(--ink); }
+.stApp { background: var(--canvas); color: var(--ink); }
 .stApp p, .stApp input { font-size: 14px; line-height: 1.5; }
-header[data-testid="stHeader"] { background: transparent; height: 0; }
+header[data-testid="stHeader"],
+[data-testid="stMainMenuPopover"], [role="menu"]:has([data-testid="stThemeSwitcher"]) {
+  display: none;
+}
 [data-testid="stDecoration"] { display: none; }
 .stApp .block-container { max-width: none; padding: 0; }
 .block-container > [data-testid="stVerticalBlock"] { gap: 0; }
@@ -38,7 +33,7 @@ header[data-testid="stHeader"] { background: transparent; height: 0; }
 /* The native radio group, calendar and station combobox keep keyboard support. */
 .stApp .st-key-masthead {
   flex: none; height: var(--header); padding: 0 var(--gutter); border-bottom: 1px solid var(--rule);
-  background: white; flex-wrap: nowrap; box-sizing: border-box;
+  background: var(--canvas); flex-wrap: nowrap; box-sizing: border-box;
 }
 .stApp h1.brand {
   display: flex; gap: 12px; align-items: center; font-size: 22px; line-height: 32px;
@@ -66,11 +61,63 @@ header[data-testid="stHeader"] { background: transparent; height: 0; }
 }
 .timezone { color: var(--muted); font-size: 14px; white-space: nowrap; margin-right: 16px; }
 .st-key-masthead [data-testid="stDateInputField"] {
-  border: 1px solid var(--control); border-radius: 4px; background: white; height: 36px;
+  border: 1px solid var(--control); border-radius: 4px; background: var(--canvas); height: 36px;
   font-size: 14px; font-weight: 500;
 }
 .st-key-masthead [data-testid="stDateInputField"]:focus-within {
   outline: 2px solid var(--blue); outline-offset: 2px;
+}
+
+#pulse-theme {
+  display: grid; place-items: center; width: 36px; height: 36px; margin-left: 8px;
+  border: 0; border-radius: 4px; color: var(--secondary); cursor: pointer; background: transparent;
+}
+#pulse-theme::before {
+  content: ""; width: 20px; height: 20px; background: currentColor;
+  mask: var(--theme-icon) center / contain no-repeat;
+}
+#pulse-theme:hover { color: var(--blue); background: var(--surface); }
+.st-key-masthead :is([data-testid="stDateInputField"], [role="spinbutton"],
+  [data-testid="stDateInputCalendarButton"]) { color: var(--ink); }
+/* Streamlit defaults to white glyphs even on a pale selected calendar day. */
+:root[data-pulse="dark"] [data-testid="stDateInputCalendar"] :is(
+  [aria-selected="true"], [aria-selected="true"] *, [data-selected], [data-selected] *
+) { color: var(--canvas); }
+.st-key-station input { color: var(--ink); }
+.st-key-station button:hover { background-color: var(--surface); }
+.st-key-fresh_weather label:has(input:checked) > div:first-of-type { background: var(--blue); }
+:root[data-pulse="dark"] .st-key-fresh_weather label:has(input:checked) > div:first-of-type > div {
+  background-color: var(--canvas);
+}
+/* The tooltip contains the local hour. Hide Plotly’s duplicate slot index. */
+.st-key-station_chart .hoverlayer .axistext { display: none; }
+.st-key-network .mapboxgl-ctrl-group button:not(:disabled),
+.st-key-network .mapboxgl-ctrl.mapboxgl-ctrl-group,
+.st-key-network .mapboxgl-ctrl-attrib {
+  background-color: var(--panel); color: var(--secondary);
+}
+.st-key-network .mapboxgl-ctrl-group button:hover { background-color: var(--surface); }
+.st-key-network .mapboxgl-ctrl-attrib a { color: var(--blue); }
+.st-key-network .mapboxgl-ctrl-group button + button { border-color: var(--rule); }
+:root[data-pulse="dark"] .st-key-network :is(span.mapboxgl-ctrl-icon, .mapboxgl-ctrl-attrib-button) {
+  filter: invert(1);
+}
+.st-key-network .mapboxgl-ctrl-attrib .mapboxgl-ctrl-attrib-button { background-color: transparent; }
+.st-key-network .deck-tooltip { border: 1px solid var(--outline); }
+.st-key-map_stage[data-loading-style] .mapboxgl-canvas { visibility: hidden; }
+:root[data-pulse="dark"] [role="dialog"] { box-shadow: none; }
+.stApp .st-key-station_panel [data-testid="stAlert"] { color: var(--ink); }
+.stApp [data-testid="stExpander"] summary:hover { background: var(--surface); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .stApp, .stApp :is(.st-key-masthead, .st-key-station_panel, .st-key-timeline, .map-legend,
+    .network-summary, .st-key-map_panel, button, [data-testid="stDateInputField"], h1, h2, h3,
+    .borough, .source, .weather, .readings, dt, dd, a, summary) {
+    transition: background-color var(--feedback), color var(--feedback), border-color var(--feedback);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stApp *, .stApp *::before, .stApp *::after { transition: none !important; }
 }
 
 /* A continuous, viewport-height map with one independently scrolling inspector. */
@@ -88,9 +135,12 @@ header[data-testid="stHeader"] { background: transparent; height: 0; }
   flex: none; height: calc(var(--workspace) - var(--track)); position: relative;
   container: map / inline-size;
 }
-.st-key-map_stage > .st-key-map_size { position: absolute; width: 0; height: 0; }
-.st-key-map_stage > .st-key-network { position: absolute; inset: 0; height: 100%; }
-.st-key-map_stage > :has(.network-summary) {
+.stApp .st-key-graphics {
+  position: absolute; inset: 0; height: 100%; width: 100%;
+}
+.st-key-graphics > .st-key-map_size { position: absolute; width: 0; height: 0; }
+.st-key-graphics > .st-key-network { position: absolute; inset: 0; height: 100%; }
+.st-key-graphics > :has(.network-summary) {
   position: absolute; inset: 0; z-index: 2; pointer-events: none;
 }
 .st-key-network :is([data-testid="stDeckGlJsonChart"],[data-testid="stDeckGlJsonChart"] > div,
@@ -102,7 +152,7 @@ header[data-testid="stHeader"] { background: transparent; height: 0; }
 .st-key-network .mapboxgl-ctrl-group button:not(:disabled) { height: 32px; width: 32px; }
 .st-key-network .deck-tooltip { max-width: min(300px, 72vw); line-height: 18px; }
 .network-summary, .map-legend {
-  position: absolute; left: 20px; background: white; border: 1px solid #CCD1D6;
+  position: absolute; left: 20px; background: var(--panel); border: 1px solid var(--outline);
   border-radius: 3px; color: var(--secondary); font-size: 13px; line-height: 20px;
 }
 .network-summary { top: 20px; padding: 12px 16px; }
@@ -118,13 +168,20 @@ header[data-testid="stHeader"] { background: transparent; height: 0; }
 .map-legend span { pointer-events: auto; border-top: 10px solid; padding-top: 4px; width: 36px; text-align: center; }
 .stApp .st-key-timeline {
   flex: none; padding: 0 40px 0 24px; height: var(--track); border-top: 1px solid var(--rule);
-  background: white; display: flex; gap: 40px; flex-wrap: nowrap;
+  background: var(--canvas); display: flex; gap: 40px; flex-wrap: nowrap;
 }
 .time-label { color: var(--ink); white-space: nowrap; font-weight: 600; }
 .st-key-timeline > :has(.st-key-time_scale) { flex: 1; min-width: 0; }
 .st-key-time_scale { position: relative; }
 .st-key-period [data-testid="stSlider"] { padding-top: 0; }
 .st-key-period [data-testid="stSliderTickBar"] { visibility: hidden; }
+/* Keep the native slider fill and lift only its low-contrast inactive track. */
+:root[data-pulse="dark"] .st-key-period div:has(+ div > [data-testid="stSliderThumbValue"]) {
+  background-color: var(--gray); background-blend-mode: lighten;
+}
+:root[data-pulse="dark"] .st-key-period div:has(> [data-testid="stSliderThumbValue"]) {
+  outline: 2px solid var(--canvas);
+}
 .time-ticks {
   position: relative; margin: 0 6px; height: 16px;
   font-size: 12px; line-height: 16px; color: var(--secondary); pointer-events: none;
@@ -142,7 +199,7 @@ header[data-testid="stHeader"] { background: transparent; height: 0; }
 /* Station identification and transfer bullets. */
 .stApp .st-key-station_panel {
   flex: none; height: var(--workspace); overflow-y: auto; scrollbar-width: thin;
-  padding: var(--section) var(--gutter) 0; background: white; border-left: 1px solid #CDD2D8;
+  padding: var(--section) var(--gutter) 0; background: var(--canvas); border-left: 1px solid var(--divider);
   box-sizing: border-box;
 }
 .st-key-station_panel > * { flex-shrink: 0; }
@@ -212,7 +269,7 @@ header[data-testid="stHeader"] { background: transparent; height: 0; }
 .st-key-station_footer { gap: 12px; padding: var(--section) 0; flex-wrap: nowrap; }
 .st-key-station_footer > div { min-width: 0; flex: 1 1 0; }
 .st-key-station_footer button {
-  border: 1px solid var(--control); border-radius: 4px; background: white; color: var(--ink);
+  border: 1px solid var(--control); border-radius: 4px; background: var(--canvas); color: var(--ink);
   min-height: 40px; padding: 8px; transition: background var(--feedback);
 }
 .st-key-station_footer [data-testid="stDownloadButton"] button { color: var(--blue); border-color: var(--blue); }
@@ -261,7 +318,8 @@ header[data-testid="stHeader"] { background: transparent; height: 0; }
   .st-key-panels [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]) { grid-template-columns: minmax(0,1fr); }
   .stApp .st-key-station_panel { height: auto; overflow: visible; border-left: 0; border-top: 1px solid var(--rule); }
   .stApp .st-key-masthead { height: auto; padding-top: 8px; flex-wrap: wrap; row-gap: 4px; }
-  .st-key-masthead > :has(.timezone) { margin-left: auto; }
+  .st-key-masthead > :has(.timezone) { margin-left: auto; min-width: 0; }
+  #pulse-theme { margin-left: 4px; }
   .st-key-masthead .st-key-views { order: 5; flex-basis: 100%; margin-left: 0; }
   .st-key-views label:has(input) { height: 44px; }
   .st-key-views label:has(input) p { font-size: 14px; }
@@ -276,6 +334,10 @@ header[data-testid="stHeader"] { background: transparent; height: 0; }
   .readings dd { font-size: 20px; line-height: 32px; }
   .readings dt { font-size: 13px; }
 }
+@media (max-width: 400px) {
+  .timezone { display: none; }
+  .st-key-masthead > :has([data-testid="stDateInput"]) { margin-left: auto; }
+}
 @media (max-width: 376px) {
   .time-ticks span:nth-child(even) { display: none; }
   :root { --gutter: 12px; }
@@ -289,5 +351,8 @@ header[data-testid="stHeader"] { background: transparent; height: 0; }
   .st-key-station_footer [data-testid="stDownloadButton"] button p::before { display: none; }
 }
 @media (max-width: 344px) {
-  .timezone { display: none; }
+  .stApp .st-key-masthead { padding-inline: 8px; }
+  #pulse-theme { width: 32px; margin-left: 0; }
+  .stApp h1.brand { font-size: 15px; }
+  .brand::before { width: 24px; }
 }

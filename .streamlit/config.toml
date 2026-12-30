@@ -1,10 +1,18 @@
 [theme]
-base="light"
+font="Helvetica Neue, Helvetica, Arial, sans-serif"
+
+[theme.light]
 primaryColor="#0039A6"
 backgroundColor="#FFFFFF"
 secondaryBackgroundColor="#F3F4F5"
 textColor="#171B21"
-font="Helvetica Neue, Helvetica, Arial, sans-serif"
+
+[theme.dark]
+primaryColor="#669EFF"
+backgroundColor="#171717"
+secondaryBackgroundColor="#202020"
+textColor="#EDEDED"
+borderColor="#383838"
 
 [client]
-toolbarMode="minimal"
+toolbarMode="viewer"

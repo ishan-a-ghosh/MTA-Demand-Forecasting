@@ -25,10 +25,11 @@ root=Path(__file__).parent
 sid="station_complex_id"
 ts="transit_timestamp"
 st.set_page_config(page_title="Subway Pulse | NYC", page_icon=str(root / "assets" / "pulse.svg"), layout="wide")
-st.html(stylesheet())
+initial_mode = st.context.theme.type or "light"
+st.html(stylesheet(initial_mode))
 
-measure_map = st.components.v2.component(
-    "subway_map_size",
+display_options = st.components.v2.component(
+    "subway_display",
     js=(root / "assets" / "map-size.js").read_text(encoding="utf-8"),
     isolate_styles=False,
 )
@@ -141,6 +142,11 @@ with st.container(key="masthead", horizontal=True, vertical_alignment="center", 
             label_visibility="collapsed",
             width=152,
         )
+    st.html(
+        '<button id="pulse-theme" type="button" aria-label="Switch color theme" '
+        'title="Switch color theme"></button>',
+        width="content",
+    )
 if date is None:
     st.stop()
 network = None
@@ -200,12 +206,29 @@ with left, st.container(key="map_panel", gap=None):
     else:
         amounts = d[d.hour == int(period[:2])].set_index(sid).forecast
 
-    with stage:
-        last_size = st.session_state.get("map_size", {}).get("size", [960, 736])
-        measure_map(data=last_size, key="map_size", on_size_change=lambda: None)
-        deck = network_map(s, amounts, selected, period, last_size)
+
+@st.fragment
+def graphics(chart=None, records=None, peak_row=None):
+    """Redraw only the two graphics on theme/size changes, using existing data."""
+    if st.session_state.station != selected:
+        # A map pick also changes the station information and CSV outside this fragment.
+        st.rerun()
+    prefs = st.session_state.get("map_size", {})
+    size = prefs.get("size", [960, 736])
+    mode = "dark" if prefs.get("scheme", initial_mode) == "dark" else "light"
+    with st.container(key="graphics", gap=None):
+        display_options(
+            data={"size": size, "scheme": mode}, key="map_size",
+            on_size_change=lambda: None, on_scheme_change=lambda: None,
+        )
+        deck = network_map(s, amounts, selected, period, size, mode)
         st.pydeck_chart(deck, key="network", on_select=clicked, height="stretch")
-        st.html(network_summary(amounts, len(s), period))
+        st.html(network_summary(amounts, len(s), period, mode))
+    if chart is not None:
+        # A single placeholder replaces the previous plot on a fragment rerun.
+        fig = ridership_chart(records, live, period, peak_row, size[1], mode)
+        chart.plotly_chart(fig, theme=None, config={"displayModeBar": False}, key="hourly_plot")
+
 
 with right, st.container(key="station_panel", gap=None):
     name, routes = station_sign(row.station_complex)
@@ -249,6 +272,8 @@ with right, st.container(key="station_panel", gap=None):
                 FileNotFoundError,
                 XGBoostError,
             ) as error:
+                with stage:
+                    graphics()
                 st.error("Forecast unavailable. Check the connection and model files or try a closer date.")
                 st.caption(str(error))
                 if st.button("Retry forecast"):
@@ -260,8 +285,9 @@ with right, st.container(key="station_panel", gap=None):
     peak = a.loc[a.forecast.idxmax()]
     chart_area.html(statistics(a.forecast.sum(), peak))
     chart_area.html('<h3 class="chart-title">Hourly ridership</h3>')
-    fig = ridership_chart(a, live, period, peak, last_size[1])
-    chart_area.plotly_chart(fig, theme=None, config={"displayModeBar": False})
+    plot = chart_area.empty()
+    with stage:
+        graphics(plot, a, peak)
     if live:
         st.html(weather_readings(peak))
         source = "Daily batch" if network is not None and not fresh else "On demand"
