@@ -1,12 +1,11 @@
 """Display helpers for the Subway Pulse dashboard. All inputs are read-only."""
 
+import json
 import re
 from base64 import b64encode
 from bisect import bisect_right
 from html import escape, unescape
 from pathlib import Path
-
-import plotly.graph_objects as go
 
 ASSETS = Path(__file__).parent / "assets"
 FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif'
@@ -86,6 +85,15 @@ ROUTE_COLORS = {
     for line in lines
 }
 ROUTE_LIST = re.compile(r" \(([A-Z0-9]+(?:,[A-Z0-9]+)*)\)")
+
+
+def arrival():
+    """Only static, repository-owned assets belong in this trusted script."""
+    script = (ASSETS / "arrival.js").read_text(encoding="utf-8")
+    scene = (ASSETS / "r160.svg").read_text(encoding="utf-8")
+    # Encode the XML as a JS string literal, separate from the surrounding HTML.
+    literal = json.dumps(scene).replace("<", r"\u003c")
+    return "<script>" + script.replace("__R160__", literal) + "</script>"
 
 
 def stylesheet(initial="light"):
@@ -208,6 +216,8 @@ def network_map(stations, amounts, selected, period):
 
 
 def ridership_chart(data, live, period, peak, map_height=800, mode="light"):
+    import plotly.graph_objects as go
+
     palette = THEMES[mode]
     # Use elapsed slots rather than wall-clock time for 23- and 25-hour days.
     x = list(range(len(data))) if live else data.hour.tolist()

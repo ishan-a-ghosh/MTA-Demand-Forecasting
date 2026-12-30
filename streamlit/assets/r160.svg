@@ -1,0 +1,187 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 192" overflow="hidden" aria-hidden="true">
+  <defs>
+    <!-- A 60-foot R160 car, drawn broadside. Four door pockets per side. -->
+    <pattern id="sp-ties" width="60" height="16" patternUnits="userSpaceOnUse" y="136">
+      <path d="M19 5h22v4H19zM22 9h16v6H22z" fill="var(--track)"/>
+    </pattern>
+    <pattern id="sp-paving" width="144" height="40" patternUnits="userSpaceOnUse" x="24" y="152">
+      <path d="M0 0v40" stroke="var(--joint)" stroke-width="4"/>
+    </pattern>
+    <pattern id="sp-grille" width="5" height="6" patternUnits="userSpaceOnUse">
+      <path d="M1 0v6" stroke="#666a6d" stroke-width="2"/>
+    </pattern>
+    <g id="sp-wheel">
+      <circle r="15" fill="#202226" stroke="#101214" stroke-width="2"/>
+      <circle r="11" fill="none" stroke="#65696b" stroke-width="2"/>
+      <circle r="6" fill="#494c51" stroke="#111316" stroke-width="2"/>
+      <circle r="2" fill="#999da0"/>
+    </g>
+    <g id="sp-truck">
+      <use href="#sp-wheel" x="16" y="16"/><use href="#sp-wheel" x="82" y="16"/>
+      <path d="M1 2h96l-6 9H72l-10 14H36L26 11H7z" fill="#41464a" stroke="#151719" stroke-width="3"/>
+      <path d="M7 6h23l9 12h20l10-12h22M39 10h20" fill="none" stroke="#777b7f" stroke-width="2"/>
+      <path d="M0 0h99v5H0zM39 21h20v5H39z" fill="#212426"/>
+      <path d="M33 8h32m-29 4h26m-24 4h22" stroke="#141619" stroke-width="2"/>
+    </g>
+    <g id="sp-window">
+      <rect width="51" height="39" rx="7" fill="#f3f4f4" stroke="#83878a" stroke-width="2"/>
+      <rect x="3" y="3" width="45" height="33" rx="5" fill="var(--glass)" stroke="#212527" stroke-width="3"/>
+      <path d="M5 6h41v6H5zM10 15h5v19h-5zM18 15h2v19h-2z" fill="var(--glass-light)"/>
+      <path d="M3 14h45" stroke="#242629" stroke-width="2.5"/>
+      <path d="M3 13h45" stroke="#959a9d"/>
+    </g>
+    <g id="sp-flag">
+      <path fill="#fafafa" d="M0 0h25v15H0z"/>
+      <path d="M0 1h25M0 4h25M0 7h25M0 10h25M0 13h25" stroke="#bd4b54" stroke-width="1.8"/>
+      <path d="M0 0h11v8H0z" fill="#2b447f"/>
+      <path d="M2 2h7M2 5h7" stroke="#ededef" stroke-dasharray="1 2"/>
+    </g>
+    <g id="sp-vent">
+      <circle r="4.4" fill="#484747" stroke="#e0e3e5" stroke-width="1.3"/>
+      <circle r="5.5" fill="none" stroke="#84878b"/>
+    </g>
+    <g id="sp-body" stroke-linejoin="round">
+      <!-- Trucks, air reservoir, brake lines, converter and ventilated equipment cabinets. -->
+      <path d="M6 89h548v15H6z" fill="#272a2d"/>
+      <path d="M115 104l12 12h261l21-12" fill="none" stroke="#292c30" stroke-width="3"/>
+      <use href="#sp-truck" x="37" y="98"/><use href="#sp-truck" x="420" y="98"/>
+      <g stroke="#151619" stroke-width="2">
+        <rect x="155" y="101" width="69" height="14" rx="6" fill="#3d4146"/>
+        <path d="M168 101v14m41-14v14M153 108h-8v-6" fill="none"/>
+        <path d="M238 99h78v19h-78zM324 99h79v17h-79z" fill="#373a3d"/>
+        <path d="M253 100v17m46-17v17m33-9h62" stroke="#5d6166"/>
+        <path d="M257 101h38v13h-38zM332 101h63v11h-63z" fill="url(#sp-grille)"/>
+      </g>
+      <!-- Silvery roof ridges, upper skin, darker lower panel and thin rub rails. -->
+      <path d="M48 7V3h66v4m317 0V3h69v4" fill="#80858a" stroke="#51565b" stroke-width="1.6"/>
+      <path d="M1 18Q3 6 15 6h526q12 0 14 13v78H1z" fill="#c9cbcd" stroke="#53585d" stroke-width="2"/>
+      <path d="M4 18Q6 8 16 8h524q10 0 12 10z" fill="#e9eaeb"/>
+      <path d="M9 11h539M6 15h545M2 19h552" fill="none" stroke="#92969a" stroke-width="1.5"/>
+      <path d="M3 20h550v39H3z" fill="#d8d9db"/>
+      <path d="M3 64h550v30H3z" fill="#b2b5b8"/>
+      <path d="M4 21h548M3 61h550M3 91h550" stroke="#f0f1f2" stroke-width="2"/>
+      <path d="M3 63h550M3 93h550M6 18v77m544-77v77" stroke="#888d92" stroke-width="1.5"/>
+      <path d="M0 95h556v6H0z" fill="#404448"/>
+      <path d="M2 96h552" stroke="#74787e" stroke-width="2"/>
+      <use href="#sp-window" x="112" y="23"/><use href="#sp-window" x="252" y="23"/>
+      <use href="#sp-window" x="392" y="23"/>
+      <use href="#sp-vent" x="137" y="76"/><use href="#sp-vent" x="277" y="76"/>
+      <use href="#sp-vent" x="417" y="76"/>
+      <rect x="9" y="26" width="30" height="14" rx="1" fill="#17191c"/>
+      <circle cx="24" cy="51" r="6" fill="#28508b"/>
+      <path d="M19 51h3l2-3 2 5 1-2h3" stroke="white" fill="none" stroke-width="1.3"/>
+    </g>
+    <g id="sp-pocket">
+      <path d="M-3 0h54v78H-3z" fill="#898c8f"/>
+      <path d="M0 0h48v77H0z" fill="var(--inside)" stroke="#333638" stroke-width="2"/>
+      <path d="M0 5h48v5H0zM0 58h48v19H0z" fill="#454b50"/>
+      <path d="M2 42h44v14H2z" fill="#5992bb"/>
+      <path d="M0 56h48" stroke="#305572" stroke-width="5"/>
+      <path d="M8 5v62m32-62v62M0 73h48" stroke="#c0c4c5" stroke-width="2.5"/>
+      <path d="M-4 76h56v4H-4z" fill="#67696e"/>
+      <path d="M-1 76h50" stroke="#e3e1d6" stroke-width="2"/>
+    </g>
+    <g id="sp-leaf">
+      <rect x=".5" y="1" width="23" height="74" fill="#d0d1d2" stroke="#404448" stroke-width="1.5"/>
+      <path d="M2 44h20v29H2z" fill="#c1c3c5"/>
+      <rect x="4.5" y="6" width="15" height="33" rx="5.5" fill="var(--glass)" stroke="#f5f6f7" stroke-width="4"/>
+      <rect x="4.5" y="6" width="15" height="33" rx="5.5" fill="none" stroke="#242628" stroke-width="2.8"/>
+      <path d="M8 10v23" stroke="var(--glass-light)" stroke-width="2"/>
+      <path d="M2 72h20" stroke="#a4a7a8" stroke-width="2"/>
+    </g>
+    <clipPath id="sp-opening"><rect width="48" height="76"/></clipPath>
+  </defs>
+  <!-- Concrete platform edge, expansion joints, ties and running rail. -->
+  <rect y="152" width="1200" height="38" fill="var(--slab)"/>
+  <rect y="152" width="1200" height="38" fill="url(#sp-paving)"/>
+  <path d="M0 152h1200M0 190h1200" stroke="var(--joint)" stroke-width="3"/>
+  <rect y="136" width="1200" height="16" fill="url(#sp-ties)"/>
+  <path d="M0 137h1200" stroke="var(--track)" stroke-width="8"/>
+  <path d="M0 134h1200" stroke="var(--joint)" stroke-width="2"/>
+
+  <g class="r160" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+    <g transform="translate(22 5)">
+      <!-- Trailing end, inter-car bellows and safety chains. -->
+      <path d="M0 17h-8v79h8M555 21h20v86h-20" fill="#26282c"/>
+      <path d="M558 22v72m5-72v72m5-72v72m5-72v72" stroke="#686b70" stroke-width="1.8"/>
+      <path d="M554 50q11 10 22 0m-22 15q11 10 22 0m-22 15q11 10 22 0" stroke="#aeb4b8" stroke-width="1.6" fill="none"/>
+      <use href="#sp-body"/><use href="#sp-body" x="574"/>
+      <g fill="#fff" text-anchor="middle" font-size="11" font-weight="bold">
+        <text x="24" y="37">9185</text><text x="598" y="37">9184</text>
+      </g>
+      <use href="#sp-flag" x="520" y="26"/>
+      <use href="#sp-flag" x="1089" y="25"/>
+      <g fill="#151616" stroke="#9c9d9c" stroke-width="1.5">
+        <rect x="385" y="24" width="65" height="15" rx="3"/>
+        <rect x="959" y="24" width="65" height="15" rx="3"/>
+      </g>
+      <g fill="#ffb342" font-size="9" font-weight="700" text-anchor="middle" letter-spacing=".4">
+        <text x="417" y="35">E  8 AV EXP</text><text x="991" y="35">E  JAMAICA</text>
+      </g>
+      <!-- Narrow cab window, vertical anti-climber, black end mask and gangway. -->
+      <path d="M1110 19h20v76h-20z" fill="#bec2c4" stroke="#75797d" stroke-width="1.7"/>
+      <rect x="1113" y="26" width="14" height="35" rx="4" fill="#2e3a43" stroke="#141619" stroke-width="2"/>
+      <path d="M1116 29v26" stroke="#677785" stroke-width="3"/>
+      <path d="M1121 6h14q13 0 15 14l2 79h-22V20q-1-10-9-14z" fill="#14171a" stroke="#1b1d20" stroke-width="2"/>
+      <path d="M1126 9q8 3 8 16v70m13-72 2 69" fill="none" stroke="#646b71" stroke-width="2.5"/>
+      <path d="M1138 31h7v30h-7z" fill="#435260"/>
+      <path d="M1138 32h5v17h-5z" fill="#74818a"/>
+      <circle cx="1141" cy="21" r="6" fill="#4f1918"/>
+      <text x="1141" y="25" text-anchor="middle" fill="#ff6653" font-size="11" font-weight="bold">E</text>
+      <path d="M1137 70h12v14h-12z" fill="#08090b"/>
+      <circle cx="1144" cy="78" r="4" fill="#fff7de"/>
+      <circle cx="1144" cy="68" r="2.5" fill="#bf4740"/>
+      <path d="M1123 94h31v6h-31zm-2 9h21v8h-21z" fill="#282c31"/>
+      <path d="M1140 106h13v-3h4v10h-4v-3h-13zM1104 103h12v17h-12z" fill="#1d2023"/>
+    </g>
+    <!-- Independent clipped leaves keep the adjoining windows stationary. -->
+    <g transform="translate(66 26)">
+      <use href="#sp-pocket"/>
+      <g clip-path="url(#sp-opening)">
+        <use class="door-left" href="#sp-leaf"/><use class="door-right" href="#sp-leaf" x="24"/>
+      </g>
+    </g>
+    <g transform="translate(206 26)">
+      <use href="#sp-pocket"/>
+      <g clip-path="url(#sp-opening)">
+        <use class="door-left" href="#sp-leaf"/><use class="door-right" href="#sp-leaf" x="24"/>
+      </g>
+    </g>
+    <g transform="translate(346 26)">
+      <use href="#sp-pocket"/>
+      <g clip-path="url(#sp-opening)">
+        <use class="door-left" href="#sp-leaf"/><use class="door-right" href="#sp-leaf" x="24"/>
+      </g>
+    </g>
+    <g transform="translate(486 26)">
+      <use href="#sp-pocket"/>
+      <g clip-path="url(#sp-opening)">
+        <use class="door-left" href="#sp-leaf"/><use class="door-right" href="#sp-leaf" x="24"/>
+      </g>
+    </g>
+    <g transform="translate(640 26)">
+      <use href="#sp-pocket"/>
+      <g clip-path="url(#sp-opening)">
+        <use class="door-left" href="#sp-leaf"/><use class="door-right" href="#sp-leaf" x="24"/>
+      </g>
+    </g>
+    <g transform="translate(780 26)">
+      <use href="#sp-pocket"/>
+      <g clip-path="url(#sp-opening)">
+        <use class="door-left" href="#sp-leaf"/><use class="door-right" href="#sp-leaf" x="24"/>
+      </g>
+    </g>
+    <g transform="translate(920 26)">
+      <use href="#sp-pocket"/>
+      <g clip-path="url(#sp-opening)">
+        <use class="door-left" href="#sp-leaf"/><use class="door-right" href="#sp-leaf" x="24"/>
+      </g>
+    </g>
+    <g transform="translate(1060 26)">
+      <use href="#sp-pocket"/>
+      <g clip-path="url(#sp-opening)">
+        <use class="door-left" href="#sp-leaf"/><use class="door-right" href="#sp-leaf" x="24"/>
+      </g>
+    </g>
+  </g>
+</svg>

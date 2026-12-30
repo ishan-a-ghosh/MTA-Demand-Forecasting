@@ -82,6 +82,9 @@ def check(browser, url, width, base):
             break
         page.wait_for_timeout(100)
     assert held, "The second style was never requested"
+    # The inactive basemap must not hold up the first arrival.
+    page.locator("#pulse-arrival").wait_for(state="detached")
+    assert page.locator(".pulse-map").get_attribute("data-basemap") == "ready"
     original = page.evaluate("capture()")
     assert original[0]
     check_colors(page, base)
@@ -100,6 +103,7 @@ def check(browser, url, width, base):
         assert page.evaluate("capture()") == original
         check_colors(page, mode)
         assert page.locator(".pulse-map").count() == 1
+        assert not page.locator("#pulse-arrival").count()
         assert page.locator(".pulse-frame").evaluate("el => getComputedStyle(el).opacity") == (
             "0" if mode == base else "1"
         )

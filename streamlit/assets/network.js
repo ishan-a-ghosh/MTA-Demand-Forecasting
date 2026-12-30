@@ -72,13 +72,34 @@ function carto(mode) {
   return styles.get(mode);
 }
 
+// Count the active style's first viewport only. Freeze the denominator as the
+// first tile returns. Repaints, prefetches and the alternate map earn no credit.
+function trackViewport(map, surface) {
+  const pending = new Set();
+  let total = 0;
+  function requested(event) {
+    if (!total && event.coord) pending.add(event.coord.key);
+  }
+  function received(event) {
+    if (!event.coord || !pending.has(event.coord.key) || event.tile?.state !== "loaded") return;
+    total ||= pending.size;
+    pending.delete(event.coord.key);
+    surface.dataset.tiles = (total - pending.size) / total;
+  }
+  map.on("sourcedataloading", requested);
+  map.on("sourcedata", received);
+  return () => {
+    map.off("sourcedataloading", requested);
+    map.off("sourcedata", received);
+  };
+}
+
 function mount(stage, initial) {
   const surface = document.createElement("div");
   surface.className = "pulse-map";
   stage.prepend(surface);
   const mode = () => override || (system.matches ? "dark" : "light");
-  const base = mode() || initial;
-  let current = base;
+  let current = mode() || initial, base;
   root.dataset.pulse = current;
   const map = new maplibregl.Map({
     container: surface,
@@ -91,7 +112,6 @@ function mount(stage, initial) {
   map.addControl(new maplibregl.AttributionControl({compact: stage.clientWidth < 640}));
   const frame = map.getCanvasContainer();
   const cover = document.createElement("div");
-  cover.className = "pulse-frame " + (base === "dark" ? "light" : "dark");
   cover.setAttribute("aria-hidden", "true");
   cover.inert = true;
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -247,9 +267,13 @@ function mount(stage, initial) {
   }
   async function sync() {
     const next = mode();
-    if (disposed || changing || current === next || !ready) return;
-    if (!alternate) return void prepare();
-    if (map.isMoving() || painted !== revision || !map.loaded()) return;
+    if (disposed || changing || current === next) return;
+    // Keep the dashboard and station overlay usable even if CARTO is offline.
+    if (surface.dataset.basemap !== "failed") {
+      if (!ready) return;
+      if (!alternate) return void prepare();
+      if (map.isMoving() || painted !== revision || !map.loaded()) return;
+    }
 
     changing = true;
     const paint = () => {
@@ -282,8 +306,40 @@ function mount(stage, initial) {
       }
     }
   }
+  const stopTracking = trackViewport(map, surface);
+  function mapUnavailable(error) {
+    if (disposed || ready || surface.dataset.basemap === "failed") return;
+    stopTracking();
+    surface.dataset.basemap = "failed";
+    const notice = document.createElement("div");
+    notice.className = "basemap-notice";
+    notice.setAttribute("role", "status");
+    notice.textContent = "Basemap incomplete. ";
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.textContent = "Retry map";
+    retry.onclick = () => {
+      notice.remove();
+      loadBasemap();
+    };
+    notice.append(retry);
+    surface.append(notice);
+    console.warn("Unable to load the subway basemap", error);
+  }
+  function onMapError(event) {
+    if (surface.dataset.basemap === "style" && (event.tile || event.sourceId || !map.getStyle()?.layers.length)) {
+      mapUnavailable(event.error);
+    }
+  }
+  map.on("error", onMapError);
   map.on("idle", () => {
+    if (!ready && surface.dataset.basemap !== "style") return;
     if (!map.getStyle()?.layers.length || !map.areTilesLoaded()) return;
+    if (!ready) {
+      stopTracking();
+      map.off("error", onMapError);
+      surface.dataset.basemap = "ready";
+    }
     // At phone widths, expanded credits would start underneath the legend.
     if (!ready && stage.clientWidth < 540) {
       surface.querySelector(".maplibregl-compact-show .maplibregl-ctrl-attrib-button")?.click();
@@ -292,9 +348,18 @@ function mount(stage, initial) {
     if (!alternate) prepare();
     sync();
   });
-  carto(base).then(style => {
-    if (!disposed) map.setStyle(style);
-  }).catch(error => console.warn("Unable to load the subway basemap", error));
+  // Retry just the background, retaining the map camera, markers and forecast.
+  function loadBasemap() {
+    base = current;
+    cover.className = "pulse-frame " + (base === "dark" ? "light" : "dark");
+    surface.dataset.basemap = "loading";
+    carto(base).then(style => {
+      if (disposed) return;
+      surface.dataset.basemap = "style";
+      map.setStyle(style, {diff: false});
+    }).catch(mapUnavailable);
+  }
+  loadBasemap();
   function switchMode(event) {
     if (!event.target.closest("#pulse-theme")) return;
     override = mode() === "dark" ? "light" : "dark";

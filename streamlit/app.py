@@ -3,9 +3,8 @@ from datetime import datetime, timedelta
 from html import escape
 from pathlib import Path
 
-import pandas as pd
-from forecast import NY, fetch, load_model, parse, predict
 from presentation import (
+    arrival,
     clock_hour,
     network_map,
     network_summary,
@@ -16,8 +15,6 @@ from presentation import (
     timestamp,
     weather_readings,
 )
-from requests import RequestException
-from xgboost.core import XGBoostError
 
 import streamlit as st
 
@@ -27,6 +24,18 @@ ts="transit_timestamp"
 st.set_page_config(page_title="Subway Pulse | NYC", page_icon=str(root / "assets" / "pulse.svg"), layout="wide")
 initial_mode = st.context.theme.type or "light"
 st.html(stylesheet(initial_mode))
+
+# Send the self-contained arrival scene before importing the forecasting stack.
+# Keep the same element slot on reruns so the dashboard's widget positions stay stable.
+boot = st.empty()
+if "_arrival_sent" not in st.session_state:
+    boot.html(arrival(), unsafe_allow_javascript=True)
+    st.session_state["_arrival_sent"] = True
+
+import pandas as pd
+from forecast import NY, fetch, load_model, parse, predict
+from requests import RequestException
+from xgboost.core import XGBoostError
 
 assets = root / "assets"
 # Streamlit serves the pinned renderer locally, including its worker, without a CDN script.

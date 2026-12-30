@@ -39,9 +39,54 @@ header[data-testid="stHeader"],
   display: flex; gap: 12px; align-items: center; font-size: 22px; line-height: 32px;
   letter-spacing: -.025em; white-space: nowrap;
 }
-.brand::before {
+.brand::before, .arrival-wordmark::before {
   content: ""; flex: none; width: 36px; aspect-ratio: 1;
   background: icon(pulse) center / contain no-repeat;
+}
+
+/* The opaque backing keeps partially rendered widgets out of the first paint.
+   The actual scene is mounted only if the request is still pending at 300ms. */
+#pulse-arrival {
+  position: fixed; inset: 0; z-index: 1000000;
+  display: grid; justify-items: center; align-content: center;
+  font-family: var(--ui); background: var(--canvas); color: var(--ink);
+  --slab: #e0e2e4; --joint: #a7adb3; --track: #424850;
+  --glass: #384652; --glass-light: #596975; --inside: #344454;
+}
+:root[data-pulse="dark"] #pulse-arrival {
+  --slab: #393c3e; --joint: #676c71; --track: #969b9f;
+  --glass: #ffe4ac; --glass-light: #fff1ce; --inside: #f2d39b;
+}
+.arrival-scene { container-type: inline-size; width: min(clamp(390px, 40vw, 680px), 136dvh); }
+.arrival-wordmark {
+  display: flex; align-items: center; justify-content: center; gap: .36em;
+  font-size: 8.15cqw; font-weight: 700; line-height: 1.2; letter-spacing: -.03em;
+  width: 77%; padding: 1.9cqw 0; margin: 0 auto 10cqw;
+  border-block: 1px solid var(--divider);
+}
+.arrival-wordmark::before { width: 1.48em; }
+#pulse-arrival svg { width: 100%; height: auto; display: block; }
+.arrival-status {
+  font-size: clamp(15px, 3.65cqw, 21px); line-height: 1.45; min-height: 1.45em;
+  color: var(--muted); text-align: center; margin-top: 5.5cqw;
+}
+@media (max-width: 800px) {
+  .arrival-scene { width: min(85vw, 480px, 136dvh); }
+  .arrival-wordmark { width: 88%; font-size: 8.9cqw; margin-bottom: 16cqw; }
+  .arrival-status { margin-top: 9cqw; font-size: clamp(14px, 5cqw, 18px); }
+}
+#pulse-arrival .r160 { transform-box: view-box; transform: translateX(-100%); }
+#pulse-arrival.doors-open .door-left { transform: translateX(-21px); }
+#pulse-arrival.doors-open .door-right { transform: translateX(21px); }
+#pulse-arrival.depart { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  #pulse-arrival { transition: opacity 140ms ease-out; }
+  #pulse-arrival .r160 { transition: transform 680ms cubic-bezier(.3,.05,.28,1); }
+  #pulse-arrival.arriving .r160 { transition: transform 230ms cubic-bezier(.18,.58,.3,1); }
+  #pulse-arrival :is(.door-left, .door-right) { transition: transform 170ms ease-out; }
+  #pulse-arrival.quick-stop, #pulse-arrival.quick-stop :is(.r160,.door-left,.door-right) {
+    transition-duration: 85ms;
+  }
 }
 .st-key-views { margin-left: 48px; margin-right: auto; }
 .st-key-views [role="radiogroup"] { gap: 28px; align-items: stretch; padding: 0; flex-wrap: nowrap; }
@@ -184,6 +229,14 @@ header[data-testid="stHeader"],
 .stApp .st-key-graphics { pointer-events: none; z-index: 2; }
 .st-key-graphics > :has(.network-summary) { position: absolute; inset: 0; }
 .st-key-map_stage .pulse-map { position: absolute; inset: 0; font: 12px/20px var(--ui); }
+.pulse-map .basemap-notice {
+  position: absolute; inset: auto 12px 110px; margin: auto; width: fit-content;
+  padding-left: 10px; background: var(--panel); color: var(--ink); border: 1px solid var(--outline);
+}
+.pulse-map .basemap-notice button {
+  border: 0; padding: 8px; background: transparent; color: var(--blue);
+  font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline;
+}
 .pulse-map .pulse-frame, .pulse-stops {
   position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
 }
