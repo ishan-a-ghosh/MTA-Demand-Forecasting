@@ -232,7 +232,7 @@ def graphics(chart=None, records=None, peak_row=None):
                 "<style>.st-key-station_chart .js-plotly-plot .bars "
                 f".point:nth-child({peak_index}) path {{fill: var(--peak) !important;}}</style>"
             )
-        st.html(peak_style + network_summary(amounts, len(s), period))
+        st.html(peak_style + network_summary(amounts, period))
     if chart is not None:
         height = network_view.height or 736
         fig = ridership_chart(records, live, period, peak_row, height, initial_mode)
@@ -299,19 +299,19 @@ with right, st.container(key="station_panel", gap=None):
         graphics(plot, a, peak)
     if live:
         st.html(weather_readings(peak))
-        source = "Daily batch" if network is not None and not fresh else "On demand"
+        prefix = "On demand · " if network is None or fresh else ""
         st.html(
-            f'<div class="source">{source} · <a href="https://open-meteo.com/" target="_blank" '
+            f'<div class="source">{prefix}<a href="https://open-meteo.com/" target="_blank" '
             f'rel="noopener noreferrer">Open-Meteo</a> · {timestamp(updated)}</div>'
         )
     else:
         n = a.ridership.count()
         mae = (a.forecast - a.ridership).abs().mean()
         if n:
+            observed_label = "Observed riders" if n == len(a) else "Observed riders (partial)"
             st.html(
                 '<div class="comparison"><h3>Forecast accuracy</h3><dl>'
-                f'<div><dt>Observed riders</dt><dd>{a.ridership.sum():,.0f}</dd></div>'
-                f'<div><dt>Hours recorded</dt><dd>{n} of 24</dd></div>'
+                f'<div><dt>{observed_label}</dt><dd>{a.ridership.sum():,.0f}</dd></div>'
                 f'<div><dt>Mean absolute error</dt><dd>{mae:,.1f} riders/hour</dd></div></dl></div>'
             )
         else:

@@ -164,11 +164,11 @@ def weather_readings(peak):
     )
 
 
-def network_summary(amounts, count, period):
+def network_summary(amounts, period):
     if amounts is None:
         return (
-            f'<div class="network-summary unavailable"><b>{count} stations</b>'
-            "No network forecast for this date. Select a station for an on-demand forecast.</div>"
+            '<div class="network-summary unavailable"><b>No network forecast for this date.</b>'
+            "Select a station for an on-demand forecast.</div>"
         )
     hourly = period != "All day"
     scope = f" at {clock_hour(int(period[:2]))}" if hourly else ""
@@ -182,7 +182,7 @@ def network_summary(amounts, count, period):
         scale.append(f'<span style="--swatch:var(--demand-{i})" title="{title}">{label}</span>')
     return (
         f'<div class="network-summary"><strong>{amounts.sum():,.0f}</strong>'
-        f"<span>Predicted riders{scope} · {count} stations</span></div>"
+        f"<span>Predicted riders{scope}</span></div>"
         f'<div class="map-legend"><b>Riders per station</b><div>{"".join(scale)}</div></div>'
     )
 
